@@ -64,6 +64,7 @@ function doPost(e) {
       if (b.action === 'ret_sync') return out_(retSync_());
       if (b.action === 'inst_run') return out_(instRun_(b.id));
       if (b.action === 'crm_sync') return out_(syncRun_());
+      if (b.action === 'crm_find') return out_(crmFind_(String(b.sn || '').trim()));
       if (b.action === 'crm_rx') return out_(rxRun_());
       if (b.action === 'crm_enrich') return out_(enrichRun_(b.since || ''));
       if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
@@ -268,7 +269,7 @@ function strfRead_(id) {
   if (pg) for (let n = 2; n < 30; n++) { const before = sns.length; add(crm_(pg.replace(/&amp;/g, '&').replace(/StockTransferItem_page=\d+/, 'StockTransferItem_page=' + n))); if (sns.length === before) break; }
   const by = (txt_(h).match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
   return { name: c('Name').text, status: c('Status').text, from: c('From Location').text, to: c('To Location').text, wo: c('Workorder').text, woId: c('Workorder').id, site: c('Site').text, so: c('Service Order').text, soId: c('Service Order').id,
-    apv: ['Checked By', 'Confirmed By', 'Verified By', 'Approved By'].map(n => c(n).text), by: by.trim(), sns: sns };
+    apv: ['Checked By', 'Confirmed By', 'Verified By', 'Approved By'].map(n => c(n).text), desc: c('Description').text, date: c('Created Date').text, by: by.trim(), sns: sns };
 }
 const k_ = s => String(s).trim().toLowerCase();
 const sameSn_ = (a, b) => k_(a) === k_(b) || k_(a).replace(/^0+/, '') === k_(b).replace(/^0+/, '');
@@ -760,4 +761,21 @@ function cutRun_(only) {
   });
   if (!Object.keys(groups).length && !skip.length) log.push('ไม่มีคำสั่งตัดที่รออยู่');
   return { ok: true, log: log, more: more };
+}
+
+
+/* ค้นหา SN (read-only): where it is now (Active row), its movement rows, and the STRF that put it there */
+function crmFind_(sn) {
+  if (!sn) throw new Error('ไม่มี Serial');
+  const h = crm_(CRM_A + '/warehouseManagements/default/list?WarehouseManagementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(sn) + '&WarehouseManagementsSearchForm%5BanyMixedAttributesScope%5D%5B%5D=identityNumber');
+  const t = itemsTable_(h), hd = heads_(t), ix = n => hd.indexOf(n);
+  if (ix('Identity Number') < 0) throw new Error('ค้นใน Asset Managements ไม่ได้');
+  const rows = rows_html_(t).filter(td => td.length > ix('Identity Number') && sameSn_(txt_(td[ix('Identity Number')]), sn)).map(td => ({
+    name: txt_(td[ix('Name')]), wh: txt_(td[ix('Warehouse')]), qty: txt_(td[ix('Update Qty.')]), strf: txt_(td[ix('Stock Transfer')]),
+    strfId: (td[ix('Stock Transfer')].match(/[?&]id=(\d+)/) || [])[1] || '', date: txt_(td[ix('Created Date Time')]), active: /checked/i.test(td[ix('Active')]), circuit: txt_(td[ix('Circuit Id')]) }));
+  if (!rows.length) return { ok: true, sn: sn, found: false };
+  const act = rows.filter(r => r.active)[0] || null;
+  let strf = null;
+  if (act && act.strfId) { const P = strfRead_(act.strfId); strf = { id: act.strfId, name: P.name, status: P.status, from: P.from, to: P.to, wo: P.wo, so: P.so, site: P.site, desc: P.desc, date: P.date, by: P.by }; }
+  return { ok: true, sn: sn, found: true, name: rows[0].name, now: act ? { wh: act.wh, circuit: act.circuit, date: act.date } : null, strf: strf, rows: rows.slice(0, 12) };
 }
