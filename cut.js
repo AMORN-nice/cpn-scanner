@@ -21,12 +21,6 @@
 
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem('cpnApp') || '{}'); } catch (_) {}
-  if (!cfg.url || !cfg.pin) {
-    cfg.url = (prompt('วางลิงก์ Web app ของ Apps Script', cfg.url || '') || '').trim();
-    cfg.pin = (prompt('ใส่ PIN', cfg.pin || '') || '').trim();
-    if (!cfg.url || !cfg.pin) { window.__cpnCut = 0; return; }
-    localStorage.setItem('cpnApp', JSON.stringify(cfg));
-  }
 
   /* ---------- panel ---------- */
   const box = document.createElement('div');
@@ -94,6 +88,17 @@
   };
 
   try {
+    if (!cfg.url || !cfg.pin) {
+      /* first run on this browser: ask in the panel (prompt() is blocked in some browsers) */
+      $('#cc-body').innerHTML = '<p>ครั้งแรกในเบราว์เซอร์นี้ ใส่ลิงก์ Web app และ PIN (เหมือนในแท็บตั้งค่าของแอป)</p><input id="cc-u" placeholder="ลิงก์ Web app (/exec)" style="width:100%;padding:6px;margin:3px 0"><input id="cc-p" type="password" placeholder="PIN" style="width:100%;padding:6px;margin:3px 0">' + btn('บันทึก', '#1240e0') + btn('ยกเลิก', '#555');
+      for (;;) {
+        if (await ask() !== 'บันทึก') { close(); frame.remove(); return; }
+        cfg = { url: $('#cc-u').value.trim(), pin: $('#cc-p').value.trim() };
+        if (cfg.url && cfg.pin) break;
+      }
+      localStorage.setItem('cpnApp', JSON.stringify(cfg));
+      $('#cc-body').innerHTML = '';
+    }
     /* ---------- plan ---------- */
     T('กำลังโหลดคำสั่งตัดจากชีต…');
     const S = await (await fetch(cfg.url + '?action=state&pin=' + encodeURIComponent(cfg.pin))).json();
