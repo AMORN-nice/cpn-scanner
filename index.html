@@ -159,7 +159,7 @@ function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
   $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b],i)=>`<div class="t"><span class="ic ${['','g','r','','o','r'][i]}">${SV(IC[['box','ok','no','clock','cut','q'][i]])}</span><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
 function pill(i){const s=st(i);if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
-  if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button>`;
+  if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;
   if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button><button data-a="hide" data-sn="${sn}">นำออก</button>`;
   if(mode==='cutx')return`<button data-a="hide" data-sn="${sn}">นำออก</button>`;
   if(mode==='hid')return`<button data-a="unhide" data-sn="${sn}">นำกลับ</button>`;
@@ -457,6 +457,7 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
 
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
+  if(a==='lookup'){findSn(sn);location.hash='#find';scrollTo(0,0);return}
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
     if(!wo&&b.dataset.ok!=='1'){b.dataset.ok='1';b.dataset.t=b.textContent;b.textContent='ไม่มี WO · กดอีกครั้งเพื่อยืนยัน';b.style.background='#e67e22';toast('กลุ่มนี้ไม่มี WO ระบบจะเปิดใบจากเมนู Stock Transfer ไปที่ Node ปลายทาง ถ้าถูกต้อง กดปุ่มอีกครั้ง');setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent=b.dataset.t;b.style.background=''}},8000);return}
     const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));delete drafts['cutwo|'+b.dataset.sns];delete drafts['dest|'+b.dataset.sns];crmRun({action:'crm_cut',sns},'ตัดของใน CRM '+sns.length+' ชิ้น');return}
