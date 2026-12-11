@@ -158,7 +158,8 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
       $('#manf').onsubmit=e=>{e.preventDefault();const c=$('#man').value.trim();$('#man').value='';if(c){last='';onCode(c)}};
       $('#q').value=filt.q;$('#s').value=filt.s;
       $('#q').oninput=e=>{filt.q=e.target.value;clearTimeout(render.h);render.h=setTimeout(render,250)};$('#s').onchange=e=>{filt.s=e.target.value;render()};}
-    $('#trayv').innerHTML=tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'';
+    const old2=LS.get('scans2',[]);
+    $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
     const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none':st(i).st===filt.s))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
     const g={};for(const i of l)(g[i.name]=g[i.name]||[]).push(i);
     $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?Object.entries(g).map(([n,a])=>`<div class="grp"><b>${esc(n)}</b><span>${a.filter(i=>cur(i)==='found').length}/${a.length} พบรอบนี้</span></div>${table(a,'count')}`).join(''):'<div class="empty">ไม่มีรายการ</div>';
@@ -195,6 +196,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   const a=b.dataset.a,sn=b.dataset.sn;
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
   if(a)act(sn,a);
+  if(b.dataset.o==='imp'){const L=LS.get('scans2',[]);let f=0,x=0;for(const o of L){const c=String(o&&o.c!=null?o.c:o).trim();if(!c)continue;const it=find(c);
+      if(it){if(cur(it)!=='found'){act(it.sn,'found')}f++}else if(!tray.includes(c)&&!S.extras.some(y=>k(y.sn)===k(c))){tray.unshift(c);x++}}
+    LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}
   if(b.dataset.t){const c=b.dataset.c;tray=tray.filter(x=>x!==c);LS.set('tray',tray);if(b.dataset.t==='add')act(c,'extra');render()}
   if(b.dataset.x){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
 addEventListener('hashchange',render);
