@@ -81,10 +81,11 @@ async function load(){if(!cfg.url)return;try{const r=await fetch(cfg.url+'?actio
 function apply(e){if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
   if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
   const s={...(S.status[k(e.sn)]||{})};
+  if(e.action==='dest'){if(e.note)s.dest=e.note;else delete s.dest;S.status[k(e.sn)]=s;return}
   if(e.action==='found'){s.st='found';delete s.cut;delete s.nojob}else if(e.action==='missing')s.st='missing';else if(e.action==='clear'){delete s.st;delete s.cut;delete s.nojob}
   else if(e.action==='cut')s.cut=1;else if(e.action==='uncut')delete s.cut;else if(e.action==='nojob')s.nojob=1;else if(e.action==='unnojob')delete s.nojob;
   s.round=S.round;s.time=e.time;s.by=e.by;S.status[k(e.sn)]=s}
-function act(sn,action){const e={sn,action,by:cfg.name||'',time:new Date().toISOString()};queue.push(e);LS.set('queue',queue);apply(e);render();flush()}
+function act(sn,action,note){const e={sn,action,by:cfg.name||'',time:new Date().toISOString()};if(note!=null)e.note=note;queue.push(e);LS.set('queue',queue);apply(e);render();flush()}
 let flushing=false;
 async function flush(){if(flushing||!queue.length||!cfg.url)return;flushing=true;const batch=queue.slice(0,50);
   try{await api({action:'log',entries:batch});queue=queue.slice(batch.length);LS.set('queue',queue);lastErr=''}catch(e){lastErr='ส่งไม่ได้ (เก็บไว้ในเครื่อง จะส่งใหม่เอง)'}flushing=false;sync();if(queue.length&&!lastErr)flush()}
@@ -139,8 +140,8 @@ function btns(i,mode){const sn=esc(i.sn);
   if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>`;
   if(mode==='lost')return`<button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>${st(i).nojob?`<button data-a="unnojob" data-sn="${sn}">ส่งกลับไปตัด</button>`:''}`;
   if(mode==='done')return`<button data-a="uncut" data-sn="${sn}">ยกเลิกตัด</button>`;return''}
-const table=(l,mode)=>l.length?`<table class="stack"><thead><tr><th>Serial</th><th>ชื่อ</th><th>สถานะ</th><th>ผลจาก CRM</th><th>STRF / งาน</th><th></th></tr></thead><tbody>${l.map(i=>`<tr><td class="sn">${esc(i.sn)}</td><td>${esc(i.name)}</td><td>${pill(i)}</td><td>${esc(i.res||'ยังไม่เช็ค')}<div class="note">${esc(i.why)}</div></td><td>${esc(i.strf||'-')}<div class="note">${esc(job(i))}</div></td><td><div class="row" style="margin:0">${btns(i,typeof mode==='function'?mode(i):mode)}</div></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ไม่มีรายการ</div>';
-const tsv=l=>['Serial\tชื่อสินค้า\tสถานะ\tผล\tSTRF\tWO\tSO\tDescription',...l.map(i=>[i.sn,i.name,st(i).cut?'ตัดแล้ว':st(i).st||'',i.res,i.strf,i.wo,i.so,(i.desc||'').replace(/\s+/g,' ')].join('\t'))].join('\n');
+const table=(l,mode)=>l.length?`<table class="stack"><thead><tr><th>Serial</th><th>ชื่อ</th><th>สถานะ</th><th>ผลจาก CRM</th><th>STRF / งาน</th>${typeof mode==='function'?'<th>ปลายทาง</th>':''}<th></th></tr></thead><tbody>${l.map(i=>`<tr><td class="sn">${esc(i.sn)}</td><td>${esc(i.name)}</td><td>${pill(i)}</td><td>${esc(i.res||'ยังไม่เช็ค')}<div class="note">${esc(i.why)}</div></td><td>${esc(i.strf||'-')}<div class="note">${esc(job(i))}</div></td>${typeof mode==='function'?`<td><input data-dest="${esc(i.sn)}" value="${esc(destOf(i))}" placeholder="ระบุ Node / ที่อยู่ปลายทาง" style="width:100%;min-width:160px${st(i).dest?'':';color:var(--mut)'}"><div class="note">${st(i).dest?'ผู้ใช้ระบุ':autoDest(i)?'อ่านจาก Description':'ยังไม่มี ต้องระบุ'}</div></td>`:''}<td><div class="row" style="margin:0">${btns(i,typeof mode==='function'?mode(i):mode)}</div></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ไม่มีรายการ</div>';
+const tsv=l=>['Serial\tชื่อสินค้า\tสถานะ\tผล\tSTRF\tWO\tSO\tปลายทาง\tDescription',...l.map(i=>[i.sn,i.name,st(i).cut?'ตัดแล้ว':st(i).st||'',i.res,i.strf,i.wo,i.so,destOf(i),(i.desc||'').replace(/\s+/g,' ')].join('\t'))].join('\n');
 let lists={},filt={q:'',s:'all'};
 
 const nodeOf=i=>{const d=String(i.desc||''),m={},pos=[];for(const x of d.matchAll(/\b([A-Z]{3}-[A-Z]{3})\b\s*\(?\s*([\u0E00-\u0E7F]+)?/g)){if(!m[x[1]]||!m[x[1]].includes(' '))m[x[1]]=x[1]+(x[2]?' '+x[2]:'');pos.push([x.index,x[1]])}
@@ -151,7 +152,9 @@ const rowMode=i=>needCut(i)?'cut':st(i).cut?'done':'';
 const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slice(0,7),l:'ปลายทาง Node '+n};
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
   const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim().slice(0,60);return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
-const gkey=i=>{const d=dest(i);return d?d:job(i)?{k:'J'+job(i),l:job(i)}:{k:'S'+(i.strf||''),l:i.strf||'ไม่มี STRF'}};
+const autoDest=i=>{const d=dest(i);return d?d.l.replace(/^ปลายทาง(Node |ลูกค้า )/,''):''};
+const destOf=i=>st(i).dest||autoDest(i);
+const gkey=i=>{const m=st(i).dest;if(m){const c=(m.match(/^([A-Z]{3}-[A-Z]{3}|VPN\d+)/i)||[])[1];return{k:c?c.toUpperCase():'M'+m.trim().toLowerCase(),l:'ปลายทาง '+m}}const d=dest(i);return d?d:job(i)?{k:'J'+job(i),l:job(i)}:{k:'S'+(i.strf||''),l:i.strf||'ไม่มี STRF'}};
 function subs(a){const g={};for(const i of a){const kk=job(i)||i.strf||'ไม่มี STRF';(g[kk]=g[kk]||[]).push(i)}const e=Object.entries(g);if(e.length<2)return table(a,rowMode);
   return e.sort((x,y)=>y[1].length-x[1].length).map(([n,l])=>`<div class="sub"><b>${esc(n)}</b> <span class="note">${l.length} ชิ้น${job(l[0])?' · STRF '+esc([...new Set(l.map(i=>i.strf))].join(', ')):''}</span></div>${table(l,rowMode)}`).join('')}
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
@@ -228,6 +231,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}
   if(b.dataset.t){const c=b.dataset.c;tray=tray.filter(x=>x!==c);LS.set('tray',tray);if(b.dataset.t==='add')act(c,'extra');render()}
   if(b.dataset.x){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||t.dataset.dest==null)return;const sn=t.dataset.dest,v=t.value.trim(),cur0=st({sn}).dest||'';const it=S.items.find(i=>i.sn===sn);if(v===(cur0||autoDest(it)))return;act(sn,'dest',v===autoDest(it)?'':v);toast(v?'บันทึกปลายทางแล้ว':'ล้างปลายทาง')});
 addEventListener('hashchange',render);
 addEventListener('online',flush);
 render();load();
