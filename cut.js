@@ -277,9 +277,15 @@
             $f('#WarehouseManagementsSearchForm_anyMixedAttributes').val(sn); $f('#search-formmodal').submit();
             const rows = await until(() => { const r = [...fd().querySelectorAll('#modalContainer-edit-form table.items tbody tr')]; return r.length && r.every(x => x.innerText.includes(sn)) ? r : null; });
             if (!rows) throw 'ไม่เจอในคลัง (อาจไม่ In Stock แล้ว)';
-            const row = rows.find(r => [...r.querySelectorAll('td')].some(td => td.textContent.trim() === sn));
-            if (rows.length !== 1 || !row) throw 'เจอหลายแถว ไม่เดา';
-            if (!/CPN1/.test(row.innerText) || !/In Stock/.test(row.innerText)) throw 'ไม่ได้อยู่ CPN1 / In Stock: ' + row.innerText.replace(/\s+/g, ' ');
+            /* a serial can show several rows (its old transfer history); use the one row that is Active + CPN1 + In Stock, never guess between several */
+            const heads = [...fd().querySelectorAll('#modalContainer-edit-form table.items thead th')].map(t => t.textContent.trim());
+            const ai = heads.indexOf('Active');
+            const active = r => { if (ai < 0) return true; const td = r.querySelectorAll('td')[ai]; if (!td) return false;
+              const cb = td.querySelector('input[type=checkbox]'); return cb ? cb.checked : /1|yes|true|✓|✔/i.test(td.textContent.trim()) || !!td.querySelector('img,.checked,[class*=check]'); };
+            const exact = rows.filter(r => [...r.querySelectorAll('td')].some(td => td.textContent.trim() === sn));
+            const good = exact.filter(r => /CPN1/.test(r.innerText) && /In Stock/.test(r.innerText) && active(r));
+            if (good.length !== 1) throw (good.length ? 'เจอแถว Active ใน CPN1 หลายแถว ไม่เดา' : 'ไม่มีแถวที่ Active + CPN1 + In Stock') + ' · ' + exact.map(r => r.innerText.replace(/\s+/g, ' ')).join(' | ');
+            const row = good[0];
             const wm = (row.querySelector('a').getAttribute('href').match(/warehouseManagement_id':(\d+)/) || [])[1];
             if (!wm) throw 'อ่านรหัสของไม่ได้';
             $f('#StockTransferItem_warehouseManagement_name').val(row.querySelector('a').textContent.trim());
