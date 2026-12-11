@@ -15,6 +15,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans
 .tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:12px;position:sticky;top:0;z-index:20;background:var(--bg)}
 .tabs a{flex:none;padding:10px 12px;text-decoration:none;color:var(--mut);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-2px;font-size:15px}
 .tabs a.cur{color:var(--blue);border-color:var(--blue)}.tabs a.soon{opacity:.45}
+.subtabs{display:flex;gap:6px;overflow-x:auto;margin:-4px 0 12px}.subtabs:empty{display:none}.subtabs a{flex:none;padding:6px 12px;border-radius:16px;text-decoration:none;color:var(--ink);background:var(--zone);font-size:14px}.subtabs a.cur{background:var(--blue);color:#fff}
 .tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
 .t{background:var(--zone);border-radius:6px;padding:8px 10px}.t b{display:block;font:600 22px/1.1 "Space Grotesk",sans-serif}.t small{color:var(--mut);font-size:12.5px}
 .cam{position:relative;width:100%;height:46vh;max-height:420px;background:#000;border-radius:10px;overflow:hidden;display:none}
@@ -49,7 +50,7 @@ code{overflow-wrap:anywhere;font-size:13px}
 <body>
 <header class="strip"><h1>คลัง CPN</h1><span id="rnd"></span><span id="sync"></span></header>
 <main class="wrap">
-<nav class="tabs" id="tabs"><a href="#count">ตรวจนับ</a><a href="#cut">ตัดตามงาน</a><a href="#apv">รอ Approve</a><a href="#lost">หาไม่เจอ</a><a href="#extra">ของเกิน</a><a href="#import">นำเข้าเดือนใหม่</a><a href="#settings">ตั้งค่า</a><a class="soon" href="#soon">ตัดของ</a><a href="#rx">รับของเข้า</a><a href="#ret">คืนของ</a></nav>
+<nav class="tabs" id="tabs"></nav><nav class="subtabs" id="subtabs"></nav>
 <section class="tally" id="tally"></section>
 <div id="view"></div>
 </main>
@@ -83,7 +84,8 @@ async function load(){if(!cfg.url)return;try{const r=await fetch(cfg.url+'?actio
   S=j;zfix();for(const e of queue)apply(e);index();loaded=true;lastErr=''}catch(e){lastErr=String(e)}render()}
 /* the log sheet may drop leading zeros of a serial (0238… -> 238…): fold those status rows back onto the item's real serial */
 function zfix(){for(const i of S.items){const f=k(i.sn),z=f.replace(/^0+/,'');if(z===f||!S.status[z])continue;const a=S.status[f],b=S.status[z];S.status[f]=a&&(a.time||'')>(b.time||'')?{...b,...a}:{...(a||{}),...b};delete S.status[z]}}
-function apply(e){if(e.action==='ret'){S.ret=(S.ret||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.ret.push(JSON.parse(e.note))}catch(_){}}return}
+function apply(e){if(e.action==='inst'){S.inst=(S.inst||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.inst.push(JSON.parse(e.note))}catch(_){}}return}
+  if(e.action==='ret'){S.ret=(S.ret||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.ret.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
   if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
   const s={...(S.status[k(e.sn)]||{})};
@@ -138,6 +140,7 @@ async function tick(){if(!stream)return;const v=$('#v');
 function flash(ok,msg){const f=$('#frame');if(f){f.classList.remove('ok','bad');f.classList.add(ok?'ok':'bad');setTimeout(()=>f.classList.remove('ok','bad'),900)}const m=$('#cmsg');if(m)m.textContent=msg;navigator.vibrate&&navigator.vibrate(ok?80:[60,60,60]);beep(ok)}
 function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-lastT<2500)return;last=code;lastT=now;
   if(location.hash==='#ret'){retAdd(code);return}
+  if(location.hash==='#inst'){instAdd(code);return}
   const it=find(code);
   if(it){if(cur(it)!=='found')act(it.sn,'found');flash(true,'พบ: '+it.sn+' · '+it.name)}
   else{if(!tray.includes(code)&&!S.extras.some(x=>k(x.sn)===k(code))){tray.unshift(code);LS.set('tray',tray)}flash(false,'ไม่อยู่ในรายการ: '+code);render()}}
@@ -192,9 +195,14 @@ function gform(a){const raw=a.map(i=>i.sn).join('\n'),sns=esc(raw);let wo=same(a
   const on=!!splitOn[raw],opt=sn=>{const v=idest[sn]||'';return`<option value="">— เลือกปลายทาง —</option>${SITES.map(z=>`<option${v===z?' selected':''}>${esc(z)}</option>`).join('')}<option value="VPN"${/^VPN/i.test(v)?' selected':''}>VPN (ลูกค้า)</option>`};
   const split=`<label style="flex:1 1 100%;margin:6px 0;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-split="${sns}"${on?' checked':''} style="min-height:0;width:20px;height:20px;margin:0;padding:0;flex:none"> แยกติดตั้งปลายทาง</label>`+(on?`<div style="flex:1 1 100%">${a.map(i=>`<div class="row" style="margin:3px 0"><select data-isn="${esc(i.sn)}">${opt(i.sn)}</select>${/^VPN/i.test(idest[i.sn]||'')?`<input data-ivpn="${esc(i.sn)}" value="${esc(idest[i.sn]==='VPN'?'':idest[i.sn])}" placeholder="เลข VPN เช่น VPN18630">`:''}<code>${esc(i.sn)}</code><span class="note">${esc(i.name)}</span></div>`).join('')}<button class="pri" data-a="split" data-sns="${sns}">สรุป (จัดของตามปลายทาง)</button></div>`:'');
   return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`+split}
-function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
-  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('cur',a.hash==='#'+tab));
-  if(tab!=='count'&&tab!=='ret'&&stream)camStop();
+/* menu: groups on top, the group's pages under it */
+const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รับของเข้า',[['rx','รับของเข้า']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
+function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
+  $('#tabs').innerHTML=MENU.map(x=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${esc(x[0])}</a>`).join('');
+  $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
+  $('#tally').style.display=g===MENU[0]||g===MENU[1]?'':'none'}
+function render(){sync();tally();const tab=(location.hash||'#count').slice(1);nav(tab);
+  if(tab!=='count'&&tab!=='ret'&&tab!=='inst'&&stream)camStop();
   if(!cfg.url&&tab!=='settings'){location.hash='#settings';return}
   const v=$('#view');if(v.dataset.t!==tab){if(stream)camStop();v.innerHTML='';v.dataset.t=tab}
   if(tab==='count'){
@@ -244,6 +252,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     l.length?l.map(x=>`<div class="grp"><b><a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)}</a></b><span class="pill p-cut">${esc(x.status)}</span><span>จาก ${esc(x.from)} · ${esc(x.date||'')} · ${(x.items||[]).length} รายการ</span><small>${esc([x.wo&&'WO '+x.wo,x.so&&'SO '+x.so,x.site&&'Site '+x.site,x.requestor&&'ผู้ขอ '+x.requestor].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(x.desc||'')}</small></div>
       <table class="stack"><thead><tr><th>ชื่อ</th><th>Serial</th><th>จำนวน</th><th>RCV</th></tr></thead><tbody>${(x.items||[]).map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.sn)}</td><td>${esc(t.qty)}</td><td>${t.rcv?'✓':''}</td></tr>`).join('')}</tbody></table>`).join(''):'<div class="empty">ไม่มีใบที่รอรับ</div>');return}
   if(tab==='ret'){retView(v);return}
+  if(tab==='inst'){instView(v);return}
   if(tab==='settings'){const bm=`javascript:(()=>{const s=document.createElement('script');s.src='${location.origin+location.pathname.replace(/[^/]*$/,'')}enrich.js?'+Date.now();document.body.appendChild(s)})()`;
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>
     <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
@@ -256,7 +265,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     <p><a href="${esc(bm.replace('enrich.js','rx.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">รับของเข้า</a></p>`;
     $('#cf').insertAdjacentHTML('afterend',`<h3>เชื่อม CRM ผ่านชีต (ไม่ต้องใช้บุ๊กมาร์ก)</h3><p class="help">ใส่ CRM_USER และ CRM_PASS ใน Apps Script > Project Settings > Script Properties ก่อน แล้วกดทดสอบ (อ่านอย่างเดียว)</p><div class="row"><button data-o="crmtest">ทดสอบเชื่อม CRM</button></div><div id="crmt"></div>`);
     $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
-  v.innerHTML='<div class="empty">ส่วนตัดของและรับของเข้าจะเพิ่มหลังจากคุณสอนขั้นตอน</div>'}
+  location.hash='#count'}
 
 /* ---------- คืนของ (return to a central warehouse) ----------
    one return = one VPN customer = one STRF, saved to the sheet as action ret (sn = return id, note = JSON).
@@ -312,6 +321,50 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-r]')
     if(!rd.to){toast('เลือกคลังปลายทางก่อน');return}if(!rd.reason){toast('เลือก Reason ก่อน');return}if(!String(rd.desc||'').trim()){toast('ใส่ Description ก่อน');return}
     const x={id:'RET-'+Date.now().toString(36).toUpperCase(),vpn,wo,to:rd.to,reason:rd.reason,fault:rd.fault,desc:rd.desc.trim(),sns:[...rd.sns],done:[],by:cfg.name||'',time:new Date().toISOString()};
     act(x.id,'ret',JSON.stringify(x));rd={sns:[],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();toast('บันทึกคืนของแล้ว '+x.sns.length+' ชิ้น');return}});
+
+/* ---------- ติดตั้งลูกค้า (install at a customer): field scans SNs + VPN, one press opens the STRF in CRM (CPN1 -> ASSET@Customer) ---------- */
+let instBusy=false,idr=LS.get('instDraft',{sns:[],vpn:'',wo:''});
+const idSave=()=>LS.set('instDraft',idr);
+function instAdd(code){code=String(code).trim();if(!code)return;if(idr.sns.some(x=>k(x)===k(code))){flash(true,'มีแล้ว: '+code);return}
+  const it=find(code),other=(S.inst||[]).find(b=>b.strfst!=='Approved'&&(b.sns||[]).some(x=>k(x)===k(code)));
+  idr.sns.push(it?it.sn:code);idSave();flash(!!it&&!other,(other?'อยู่ในงานอื่นแล้ว ('+(other.strf||other.vpn)+'): ':it?'เพิ่ม: ':'ไม่อยู่ในรายการ CPN1 รอบนี้ (เพิ่มไว้ ระบบจะเช็คใน CRM): ')+code);instDraw()}
+function instDraw(){const l=$('#insns');if(!l)return;l.innerHTML=idr.sns.length?idr.sns.map(x=>{const it=find(x);return`<div class="row" style="margin:3px 0"><code class="grow">${esc(x)}</code><span class="note">${esc(it?it.name:'')}</span><button data-i="del" data-c="${esc(x)}">ลบ</button></div>`}).join(''):'<div class="note">ยังไม่มี Serial สแกนหรือพิมพ์ด้านบน</div>';$('#insn').textContent=idr.sns.length}
+function instView(v){
+  if(!$('#instf')){v.innerHTML=`<p class="help">ของที่นำไปติดตั้งให้ลูกค้า สแกน Serial ใส่เลข VPN แล้วกดปุ่มเดียว ระบบจะเปิดใบ STRF ใน CRM ให้เอง (CPN1 → ASSET@Customer ใน WO ของงาน, Reason Install) ไม่ต้องเปิด CRM</p>
+    <div class="card" id="instf"><b>ทำของเข้าลูกค้า</b>
+    <div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+    <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
+    <form class="row" id="instman"><input class="grow" id="iman" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">เพิ่ม</button></form>
+    <div class="note">Serial ที่ติดตั้ง (<span id="insn">0</span>)</div><div id="insns"></div>
+    <div class="row"><label class="grow">เลข VPN ลูกค้า <input id="ivpn" placeholder="เช่น VPN19160" style="width:100%"></label><label class="grow">WO (ถ้ารู้ ไม่ใส่ระบบหาเอง) <input id="iwo" placeholder="เช่น WO2608-231532" style="width:100%"></label></div>
+    <div class="row"><button class="cutb" data-i="go">ทำเข้าลูกค้าใน CRM</button><button data-i="clear">ล้างฟอร์ม</button></div><div id="instlog"></div></div>
+    <h3>งานที่ทำแล้ว รอ Approve</h3><div class="row"><button data-i="sync">เช็คสถานะใน CRM</button></div><div id="instlist"></div>`;
+    $('#camb').onclick=()=>stream?camStop():camStart();
+    $('#lens').onchange=async e=>{try{await camOpen(e.target.value);LS.set('lens',e.target.value)}catch(_){toast('เปิดเลนส์นี้ไม่ได้')}};
+    $('#instman').onsubmit=e=>{e.preventDefault();const c=$('#iman').value.trim();$('#iman').value='';if(c){last='';instAdd(c)}};
+    for(const [id,f] of [['#ivpn','vpn'],['#iwo','wo']]){const el=$(id);el.value=idr[f]||'';el.oninput=()=>{idr[f]=el.value.trim();idSave()}}
+    instDraw()}
+  const L=$('#instlist');if(!L)return;
+  if(!Array.isArray(S.inst)){L.innerHTML='<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>';return}
+  const l=S.inst.filter(b=>b.strfst!=='Approved').sort((a,b)=>String(b.time).localeCompare(String(a.time)));
+  L.innerHTML=l.length?l.map(b=>{const d=b.done||[],left=!b.strfid||d.length<(b.sns||[]).length;return`<div class="grp"><b>${b.strfid?`<a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(b.strfid)}" target="_blank" rel="noopener">${esc(b.strf)}</a>`:'ยังไม่ได้เปิดใบ'}</b><span class="pill p-cut">${esc(b.strfst||'รอทำ')}</span><span>${esc(b.vpn)} · ${(b.sns||[]).length} ชิ้น${b.wo?' · '+esc(b.wo):''}</span><small>บันทึกโดย ${esc(b.by||'-')} · ${esc((b.time||'').slice(0,10))}</small>${b.err?`<small style="flex:1 1 100%;color:var(--bad);font-weight:bold">${esc(b.err)}</small>`:''}
+    ${left?`<button class="cutb" data-i="run" data-id="${esc(b.id)}">ทำต่อใน CRM</button>`:''}${b.strfid?'':`<button data-i="cancel" data-id="${esc(b.id)}">ยกเลิก</button>`}</div>
+    <table class="stack"><thead><tr><th>Serial</th><th>ในใบ STRF</th></tr></thead><tbody>${(b.sns||[]).map(x=>`<tr><td class="sn">${esc(x)}</td><td>${d.some(y=>k(y)===k(x))?'✓ ใส่แล้ว':'-'}</td></tr>`).join('')}</tbody></table>`}).join(''):'<div class="empty">ไม่มีงานที่รอ Approve</div>'}
+async function instCall(body,b){if(instBusy)return;instBusy=true;const bs=document.querySelectorAll('button[data-i="go"],button[data-i="run"],button[data-i="sync"]');bs.forEach(x=>x.disabled=true);const t=b.textContent;b.textContent='กำลังทำใน CRM… (อาจใช้ 1-2 นาที)';
+  const lg=$('#instlog');try{const j=await api(body);if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`}
+  catch(err){if(lg)lg.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`}
+  finally{instBusy=false;bs.forEach(x=>{if(x.isConnected)x.disabled=false});if(b.isConnected)b.textContent=t;load()}}
+document.addEventListener('click',async e=>{const b=e.target.closest('button[data-i]');if(!b)return;const r=b.dataset.i;
+  if(r==='del'){idr.sns=idr.sns.filter(x=>x!==b.dataset.c);idSave();instDraw();return}
+  if(r==='clear'){idr={sns:[],vpn:'',wo:''};idSave();$('#view').innerHTML='';render();return}
+  if(r==='cancel'){const x=(S.inst||[]).find(y=>y.id===b.dataset.id);if(!x||x.strfid)return;if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='กดอีกครั้งเพื่อยืนยัน';setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent='ยกเลิก'}},6000);return}act(x.id,'inst','');toast('ยกเลิกแล้ว');return}
+  if(r==='sync'){instCall({action:'inst_sync'},b);return}
+  if(r==='run'){instCall({action:'inst_run',id:b.dataset.id},b);return}
+  if(r==='go'){const vpn=idr.vpn.toUpperCase().replace(/\s+/g,''),wo=idr.wo.toUpperCase().replace(/\s+/g,'');
+    if(!idr.sns.length){toast('ยังไม่มี Serial');return}if(!/^VPN\w+$/.test(vpn)){toast('ใส่เลข VPN ให้ถูก เช่น VPN19160');return}if(wo&&!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}
+    const x={id:'INS-'+Date.now().toString(36).toUpperCase(),vpn,wo,sns:[...idr.sns],done:[],by:cfg.name||'',time:new Date().toISOString()};
+    try{await api({action:'log',entries:[{sn:x.id,action:'inst',note:JSON.stringify(x),by:cfg.name||'',time:x.time}]})}catch(err){toast('บันทึกลงชีตไม่ได้: '+err);return}
+    (S.inst=S.inst||[]).push(x);idr={sns:[],vpn:'',wo:''};idSave();$('#ivpn').value='';$('#iwo').value='';instDraw();instCall({action:'inst_run',id:x.id},b);return}});
 
 let xItems=null,xFile='';
 async function readR(e){const f=e.target.files[0];if(!f)return;const P=$('#rp');P.innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';

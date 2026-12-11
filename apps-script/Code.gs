@@ -60,6 +60,8 @@ function doPost(e) {
       if (b.action === 'crm_test') return out_(crmTest_());
       if (b.action === 'ret_run') return out_(retRun_(b.id));
       if (b.action === 'ret_sync') return out_(retSync_());
+      if (b.action === 'inst_run') return out_(instRun_(b.id));
+      if (b.action === 'inst_sync') return out_(instSync_());
       return out_({ error: 'unknown action' });
     } catch (err) { return out_({ error: String(err && err.message || err) }); }
   }
@@ -79,7 +81,7 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {}, rx = {}, ret = {};
+  const st = {}, extras = {}, rx = {}, ret = {}, inst = {};
   let rxAt = '', rxTop = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
@@ -87,6 +89,8 @@ function state_() {
     if (l.action === 'rx') { if (l.note) { try { rx[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete rx[l.sn]; return; }
     /* returns to a central warehouse (คืนของ): sn = return id, note = JSON of the return, empty note = cancelled */
     if (l.action === 'ret') { if (l.note) { try { ret[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete ret[l.sn]; return; }
+    /* installs at a customer (ติดตั้งลูกค้า): sn = job id, note = JSON, empty note = cancelled */
+    if (l.action === 'inst') { if (l.note) { try { inst[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete inst[l.sn]; return; }
     if (l.action === 'rxat') { rxAt = l.time; if (l.note) rxTop = l.note; return; }
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
     if (l.action === 'delextra') { delete extras[k]; return; }
@@ -103,7 +107,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -270,7 +274,7 @@ function assetWhere_(sn) {
   const act = rows.filter(td => /checked/i.test(td[ix('Active')]));
   if (act.length !== 1) throw new Error('เจอแถว Active ' + act.length + ' แถว (ต้องมี 1) ไม่เดา');
   const td = act[0];
-  return { wh: txt_(td[ix('Warehouse')]), circuit: txt_(td[ix('Circuit Id')]), strfId: (td[ix('Stock Transfer')].match(/[?&]id=(\d+)/) || [])[1] || '',
+  return { avail: ix('Available') >= 0 ? txt_(td[ix('Available')]) : '', wh: txt_(td[ix('Warehouse')]), circuit: txt_(td[ix('Circuit Id')]), strfId: (td[ix('Stock Transfer')].match(/[?&]id=(\d+)/) || [])[1] || '',
     wmId: (td[ix('Name')].match(/warehouseManagements\/default\/details\?id=(\d+)/) || [])[1] || '' };
 }
 function strfList_(n) {
@@ -305,41 +309,49 @@ function retWo_(strfId) {
   if (wos.length !== 1) throw new Error(P.so + ' มี WO ' + wos.length + ' ใบ (' + (wos.join(', ') || '-') + ') ไม่เดา ใส่เลข WO ในแอปเอง');
   return wos[0];
 }
-function retCreate_(b, woId, toId) {
-  const ru = CRM_A + '/workorders/default/details?id=' + woId;
-  const path = CRM_A + '/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(ru);
+/* open a new STRF inside a WO, filling the form as the CRM page does (its own autofill helpers).
+   o: { wo, woId, from:[id,name], to:[id,name], desc, apv: [[id,name] x4] or null = from/to warehouse keepers, addr: true = SO destination address } */
+function strfCreate_(o) {
+  const ru = CRM_A + '/workorders/default/details?id=' + o.woId;
+  const path = CRM_A + '/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + o.woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(ru);
   const h = crm_(path);
   const tok = csrf_(h); if (!tok) throw new Error('เปิดฟอร์ม STRF ไม่ได้');
   const name = (h.match(/getElementById\('StockTransfer_name'\)\.value = '([^']+)'/) || [])[1]; if (!name) throw new Error('อ่านเลขใบ STRF ที่ระบบเตรียมไว้ไม่ได้');
-  const W = crmJson_(CRM_A + '/workorders/default/GetWorkorderDataToAutoComplete?id=' + woId);
+  const W = crmJson_(CRM_A + '/workorders/default/GetWorkorderDataToAutoComplete?id=' + o.woId);
   const S = W.workorder_serviceorder_id ? crmJson_(CRM_A + '/serviceOrders/default/GetServiceOrderDataToAutoComplete?id=' + W.workorder_serviceorder_id) : {};
-  const F = crmJson_(CRM_A + '/warehouses/default/GetWarehouseDataToAutoComplete?id=' + RET_FROM_[0]);
-  const T = crmJson_(CRM_A + '/warehouses/default/GetWarehouseDataToAutoComplete?id=' + toId);
+  let apv = o.apv;
+  if (!apv) {
+    const F = crmJson_(CRM_A + '/warehouses/default/GetWarehouseDataToAutoComplete?id=' + o.from[0]);
+    const T = crmJson_(CRM_A + '/warehouses/default/GetWarehouseDataToAutoComplete?id=' + o.to[0]);
+    apv = [[F.warehouse_storeKeeper_id, F.warehouse_storeKeeper], [F.warehouse_warehouseController_id, F.warehouse_warehouseController], [T.warehouse_storeKeeper_id, T.warehouse_storeKeeper], [T.warehouse_warehouseController_id, T.warehouse_warehouseController]];
+  }
+  const ad = (o.addr && S.serviceOrderDestinationAddress) || {}, a = f => ad['destinationAddress_' + f] || '';
   const before = strfList_(1).map(r => r.id);
   const res = crm_(path, { method: 'post', payload: form_([
     ['YII_CSRF_TOKEN', tok], ['StockTransfer[name]', name], ['StockTransfer[status][value]', 'Initial'], ['StockTransfer[sapStockTransferType][value]', RET_SAP_],
     ['StockTransfer[requestor][id]', RET_REQ_[0]], ['StockTransfer_requestor_name', RET_REQ_[1]],
-    ['StockTransfer[fromWarehouse][id]', RET_FROM_[0]], ['StockTransfer_fromWarehouse_name', RET_FROM_[1]],
-    ['StockTransfer[toWarehouse][id]', toId], ['StockTransfer_toWarehouse_name', b.to],
-    ['StockTransfer[workorder][id]', woId], ['StockTransfer_workorder_name', b.wo],
+    ['StockTransfer[fromWarehouse][id]', o.from[0]], ['StockTransfer_fromWarehouse_name', o.from[1]],
+    ['StockTransfer[toWarehouse][id]', o.to[0]], ['StockTransfer_toWarehouse_name', o.to[1]],
+    ['StockTransfer[workorder][id]', o.woId], ['StockTransfer_workorder_name', o.wo],
     ['StockTransfer[serviceOrder][id]', W.workorder_serviceorder_id || ''], ['StockTransfer_serviceOrder_name', W.workorder_serviceorder_name || ''],
     ['StockTransfer[customerOrder][id]', W.workorder_customerOrder_id || ''], ['StockTransfer_customerOrder_name', W.workorder_customerOrder_name || ''],
     ['StockTransfer[contractor][id]', ''], ['StockTransfer_contractor_name', ''], ['StockTransfer[site][id]', ''], ['StockTransfer_site_name', ''],
     ['StockTransfer[customer]', S.serviceOrderCompanyNameB || ''],
-    ['StockTransfer[transferToAddress][street1]', ''], ['StockTransfer[transferToAddress][street2]', ''], ['StockTransfer[transferToAddress][district]', ''],
-    ['StockTransfer[transferToAddress][city]', ''], ['StockTransfer[transferToAddress][state]', ''], ['StockTransfer[transferToAddress][postalCode]', ''], ['StockTransfer[transferToAddress][country]', ''],
-    ['StockTransfer[description]', b.desc || ''], ['StockTransfer[toCustomer]', '0'], ['StockTransfer[toSite]', '0'],
-    ['StockTransfer[checkedBy][id]', F.warehouse_storeKeeper_id], ['StockTransfer_checkedBy_name', F.warehouse_storeKeeper], ['StockTransfer[checkedStatus][value]', ''],
-    ['StockTransfer[confirmedBy][id]', F.warehouse_warehouseController_id], ['StockTransfer_confirmedBy_name', F.warehouse_warehouseController], ['StockTransfer[confirmedStatus][value]', ''],
-    ['StockTransfer[verifiedBy][id]', T.warehouse_storeKeeper_id], ['StockTransfer_verifiedBy_name', T.warehouse_storeKeeper], ['StockTransfer[verifiedStatus][value]', ''],
-    ['StockTransfer[approvedBy][id]', T.warehouse_warehouseController_id], ['StockTransfer_approvedBy_name', T.warehouse_warehouseController], ['StockTransfer[approvedStatus][value]', ''],
+    ['StockTransfer[transferToAddress][street1]', a('street1')], ['StockTransfer[transferToAddress][street2]', a('street2')], ['StockTransfer[transferToAddress][district]', a('district')],
+    ['StockTransfer[transferToAddress][city]', a('city')], ['StockTransfer[transferToAddress][state]', a('state')], ['StockTransfer[transferToAddress][postalCode]', a('postalCode')], ['StockTransfer[transferToAddress][country]', a('country')],
+    ['StockTransfer[description]', o.desc || ''], ['StockTransfer[toCustomer]', '0'], ['StockTransfer[toSite]', '0'],
+    ['StockTransfer[checkedBy][id]', apv[0][0]], ['StockTransfer_checkedBy_name', apv[0][1]], ['StockTransfer[checkedStatus][value]', ''],
+    ['StockTransfer[confirmedBy][id]', apv[1][0]], ['StockTransfer_confirmedBy_name', apv[1][1]], ['StockTransfer[confirmedStatus][value]', ''],
+    ['StockTransfer[verifiedBy][id]', apv[2][0]], ['StockTransfer_verifiedBy_name', apv[2][1]], ['StockTransfer[verifiedStatus][value]', ''],
+    ['StockTransfer[approvedBy][id]', apv[3][0]], ['StockTransfer_approvedBy_name', apv[3][1]], ['StockTransfer[approvedStatus][value]', ''],
     ['save', 'save']]) });
   const ferr = (res.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0];
   if (ferr) throw new Error('บันทึกใบ STRF ไม่ผ่าน: ' + txt_(ferr));
-  const fresh = strfList_(1).filter(r => before.indexOf(r.id) < 0).filter(r => { const P = strfRead_(r.id); r.P = P; return P.wo === b.wo && P.from === RET_FROM_[1] && P.by === crmMe_(); });
-  if (fresh.length !== 1) throw new Error('บันทึกใบ STRF แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + b.wo + ' ก่อนกดซ้ำ');
+  const fresh = strfList_(1).filter(r => before.indexOf(r.id) < 0).filter(r => { const P = strfRead_(r.id); r.P = P; return P.wo === o.wo && P.from === o.from[1] && P.by === crmMe_(); });
+  if (fresh.length !== 1) throw new Error('บันทึกใบ STRF แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + o.wo + ' ก่อนกดซ้ำ');
   return { id: fresh[0].id, name: fresh[0].P.name };
 }
+function retCreate_(b, woId, toId) { return strfCreate_({ wo: b.wo, woId: woId, from: RET_FROM_, to: [toId, b.to], desc: b.desc, apv: null, addr: false }); }
 function retAddItem_(strfId, strfName, wmId, reason) {
   const path = CRM_A + '/stockTransferItems/default/createFromRelation?relationAttributeName=stockTransfer&relationModelId=' + strfId + '&relationModuleId=stockTransfers&redirectUrl=' + encodeURIComponent(CRM_A + '/stockTransfers/default/details?id=' + strfId);
   const h = crm_(path);
@@ -430,4 +442,100 @@ function retSync_() {
 /* run once from the editor to grant "connect to an external service" (needs oauthScopes in appsscript.json) */
 function authorizeCrm() {
   Logger.log(UrlFetchApp.fetch(crmBase_() + CRM_A + '/zurmo/default/login').getResponseCode());
+}
+
+
+/* ---- ติดตั้งลูกค้า: items installed at a customer, CPN1 -> ASSET@Customer in the job's WO (same as the taught customer cut) ----
+   WO: typed in the app, else from the SO whose Circuit ID = the VPN: its WO with Category "New Installation", else "New Link Main" (AMORN 2026-12-11) */
+const CPN1_ = [16, 'CPN1-คลังชุมพร'], TO_CUST_ = [470, 'ASSET@Customer'];
+const CUT_APV_ = [[179, 'ชาญวิทย์ พลทอง 0917704929'], [166, 'สุรเทพ จินดานิมิตร 091-773-5148'], [1, 'Super User 091-773-5122'], [1, 'Super User 091-773-5122']];
+function instSave_(b, extra) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { log_([{ sn: b.id, action: 'inst', note: JSON.stringify(b), by: 'ระบบติดตั้ง', time: new Date().toISOString() }].concat(extra || [])); } finally { lock.releaseLock(); }
+}
+function instWo_(vpn) {
+  const h = crm_(CRM_A + '/serviceOrders/default/list?ServiceOrdersSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(vpn));
+  crm_(CRM_A + '/serviceOrders/default/list?clearingSearch=1');
+  const t = itemsTable_(h), hd = heads_(t), ci = hd.indexOf('Circuit ID');
+  const sos = rows_html_(t).filter(td => ci >= 0 && k_(txt_(td[ci])) === k_(vpn)).map(td => ((td.join('').match(/serviceOrders\/default\/details\?id=(\d+)/) || [])[1])).filter(Boolean);
+  if (!sos.length) throw new Error('ไม่เจอ SO ที่ Circuit ID = ' + vpn);
+  const wos = [];
+  sos.forEach(id => {
+    const sh = crm_(CRM_A + '/serviceOrders/default/details?id=' + id), re = /workorders\/default\/details\?id=(\d+)[^>]*>\s*(WO[^<\s]+)\s*</g; let m;
+    while ((m = re.exec(sh))) if (!wos.some(w => w.id === m[1])) wos.push({ id: m[1], name: m[2] });
+  });
+  wos.forEach(w => { const wh = crm_(CRM_A + '/workorders/default/details?id=' + w.id); w.cat = cell_(wh, 'Category').text; w.status = cell_(wh, 'Status').text; });
+  for (const cat of ['New Installation', 'New Link Main']) {
+    const hit = wos.filter(w => k_(w.cat) === k_(cat));
+    if (hit.length === 1) return hit[0].name;
+    if (hit.length > 1) throw new Error(vpn + ' มี WO ประเภท ' + cat + ' ' + hit.length + ' ใบ (' + hit.map(w => w.name).join(', ') + ') ไม่เดา ใส่เลข WO เอง');
+  }
+  throw new Error(vpn + ' ไม่มี WO ประเภท New Installation หรือ New Link Main (มี ' + (wos.map(w => w.name + ' ' + w.cat).join(', ') || '-') + ') ใส่เลข WO เอง');
+}
+function instRun_(id) {
+  const list = (state_().inst || []).filter(b => b.strfst !== 'Approved' && (!id || b.id === id));
+  if (!list.length) return { ok: true, log: ['ไม่มีงานที่รอ'] };
+  const log = [], me = crmMe_();
+  list.forEach(b0 => {
+    const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [], bad = [];
+    b.done = b.done || []; b.err = '';
+    let extra = [];
+    try {
+      if (!/^VPN\w+$/i.test(b.vpn || '')) throw new Error('ไม่มีเลข VPN');
+      if (b.strfst && OPEN_.indexOf(b.strfst) < 0) throw new Error((b.strf || '') + ' สถานะ ' + b.strfst + ' แก้ไม่ได้แล้ว');
+      /* 1. every serial must be in CPN1 now */
+      const ok = {};
+      sns.forEach(sn => {
+        if (hasSn_(b.done, sn)) return;
+        try {
+          const W = assetWhere_(sn);
+          if (W.wh !== CPN1_[1]) throw new Error('ตอนนี้อยู่ที่ ' + W.wh + ' ไม่ใช่ CPN1');
+          if (W.avail && W.avail !== '1') throw new Error('ใน CPN1 แต่ Available = ' + W.avail);
+          if (!W.wmId) throw new Error('อ่านรหัสของใน CRM ไม่ได้');
+          ok[sn] = W.wmId;
+        } catch (e) { bad.push(sn + ': ' + e.message); }
+      });
+      const todo = Object.keys(ok);
+      if (!todo.length && !b.done.length) throw new Error('ไม่มีชิ้นไหนอยู่ใน CPN1 ไม่เปิดใบ');
+      /* 2. WO */
+      const wo = String(b.wo || '').trim().toUpperCase() || instWo_(b.vpn);
+      const woId = (wo.match(/-(\d+)$/) || [])[1]; if (!woId) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo);
+      if (crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
+      b.wo = wo;
+      /* 3. STRF: this job's own, else our own open one for the same WO to ASSET@Customer, else a new one */
+      const fits = P => P.from === CPN1_[1] && P.to === TO_CUST_[1] && P.wo === wo && P.by === me && OPEN_.indexOf(P.status) >= 0;
+      let strf = null;
+      if (b.strfid) { const P = strfRead_(b.strfid); if (fits(P)) strf = { id: b.strfid, name: P.name }; }
+      for (let n = 1; !strf && n <= 3; n++) strfList_(n).forEach(r => { if (strf || OPEN_.indexOf(r.cells[2]) < 0 || r.cells[3] !== CPN1_[1]) return; const P = strfRead_(r.id); if (fits(P)) strf = { id: r.id, name: P.name }; });
+      if (!strf) { strf = strfCreate_({ wo: wo, woId: woId, from: CPN1_, to: TO_CUST_, desc: 'ติดตั้งปลายทาง', apv: CUT_APV_, addr: true }); log.push(b.vpn + ': เปิดใบ ' + strf.name + ' ใน ' + wo); }
+      else log.push(b.vpn + ': ใช้ใบ ' + strf.name + ' ใน ' + wo);
+      b.strf = strf.name; b.strfid = strf.id; instSave_(b);
+      /* 4. approve once, then items (Install, 1, 1) */
+      let P = strfRead_(strf.id);
+      if (P.by !== me) throw new Error(strf.name + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
+      if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
+      if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
+      todo.forEach(sn => { if (hasSn_(P.sns, sn)) return; try { retAddItem_(strf.id, strf.name, ok[sn], 'Install'); } catch (e) { bad.push(sn + ': ' + e.message); } });
+      P = strfRead_(strf.id);
+      b.done = sns.filter(sn => hasSn_(P.sns, sn)); b.strfst = P.status;
+      todo.filter(sn => !hasSn_(P.sns, sn) && !bad.some(x => x.indexOf(sn + ':') === 0)).forEach(sn => bad.push(sn + ': ไม่ขึ้นในใบ'));
+      /* the count/cut tabs see these as cut */
+      const t = new Date().toISOString();
+      b.done.forEach(sn => ['cut', 'cutstrf', 'strfid', 'cutwo', 'strfst', 'cutreq'].forEach(a => extra.push({ sn: sn, action: a, note: { cut: '', cutstrf: strf.name, strfid: strf.id, cutwo: wo, strfst: P.status, cutreq: '' }[a], by: 'ระบบติดตั้ง', time: t })));
+      log.push(b.vpn + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
+    } catch (e) { bad.unshift(e.message); }
+    b.err = bad.join(' · ');
+    if (b.err) log.push('✗ ' + b.vpn + ': ' + b.err);
+    instSave_(b, extra);
+  });
+  return { ok: true, log: log };
+}
+function instSync_() {
+  const log = [];
+  (state_().inst || []).filter(b => b.strfid && b.strfst !== 'Approved').forEach(b0 => {
+    const b = JSON.parse(JSON.stringify(b0));
+    try { const P = strfRead_(b.strfid); log.push(b.strf + ': ' + (P.status || '?')); if (P.status && P.status !== b.strfst) { b.strfst = P.status; instSave_(b, (b.done || []).map(sn => ({ sn: sn, action: 'strfst', note: P.status, by: 'ระบบติดตั้ง', time: new Date().toISOString() }))); } }
+    catch (e) { log.push('✗ ' + b.strf + ': ' + e.message); }
+  });
+  return { ok: true, log: log.length ? log : ['ไม่มีงานที่ต้องเช็ค'] };
 }

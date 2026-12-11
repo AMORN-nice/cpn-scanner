@@ -8,6 +8,7 @@
 - `cut.js` บุ๊กมาร์กตัดของใน CRM ตามคำสั่ง "ตัดของเลย" (เปิด STRF จาก WO, Approve ครั้งแรก, ใส่ของ) แสดงรายการให้ยืนยันก่อนเริ่ม
 - `rx.js` บุ๊กมาร์กรับของเข้า: ค้นใบ STRF ที่โอนเข้า CPN1 และยังไม่ Approved (อ่านอย่างเดียว) เขียนลงชีตให้แท็บ "รับของเข้า"
 - แท็บ "คืนของ": คืนของจากลูกค้ากลับคลังกลาง ไม่ใช้บุ๊กมาร์ก ชีต (Code.gs) ล็อกอิน CRM เองด้วย CRM_USER / CRM_PASS ใน Script Properties แล้วเปิดใบ STRF ใน WO ของงาน, Approve ครั้งแรก, ใส่ของ และเช็คสถานะ
+- แท็บ "ติดตั้งลูกค้า": หน้างานสแกน SN + VPN กดปุ่มเดียว ชีตเปิดใบ STRF CPN1 → ASSET@Customer ใน WO ของงาน (WO ประเภท New Installation ก่อน แล้วค่อย New Link Main) ใส่ของ Reason Install
 - `HANDOFF.md` สถานะงานและวิธีทำต่อจากเครื่องอื่น
 - `apps-script/Code.gs` โค้ดฐานข้อมูล วางใน Google Sheet > Extensions > Apps Script
 
