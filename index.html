@@ -135,7 +135,7 @@ function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-l
 function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0;
   for(const i of S.items){const x=cur(i);if(x!=='none')n++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i))c++;if(isLost(i))l++}
   $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['หาไม่เจอ',l]].map(([a,b])=>`<div class="t"><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
-function pill(i){const s=st(i);if(s.cut)return'<span class="pill p-cut">ตัดแล้ว</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
+function pill(i){const s=st(i);if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button>`;
   if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>`;
