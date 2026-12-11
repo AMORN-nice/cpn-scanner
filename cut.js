@@ -88,21 +88,27 @@
   };
 
   try {
-    if (!cfg.url || !cfg.pin) {
-      /* first run on this browser: ask in the panel (prompt() is blocked in some browsers) */
-      $('#cc-body').innerHTML = '<p>ครั้งแรกในเบราว์เซอร์นี้ ใส่ลิงก์ Web app และ PIN (เหมือนในแท็บตั้งค่าของแอป)</p><input id="cc-u" placeholder="ลิงก์ Web app (/exec)" style="width:100%;padding:6px;margin:3px 0"><input id="cc-p" type="password" placeholder="PIN" style="width:100%;padding:6px;margin:3px 0">' + btn('บันทึก', '#1240e0') + btn('ยกเลิก', '#555');
-      for (;;) {
-        if (await ask() !== 'บันทึก') { close(); frame.remove(); return; }
-        cfg = { url: $('#cc-u').value.trim(), pin: $('#cc-p').value.trim() };
-        if (cfg.url && cfg.pin) break;
+    let S = null, why = '';
+    for (;;) {
+      if (!cfg.url || !cfg.pin) {
+        /* first run on this browser, or the saved link/PIN did not work: ask in the panel (prompt() is blocked in some browsers) */
+        $('#cc-body').innerHTML = (why ? `<p style="color:#a00">${esc(why)}</p>` : '') + '<p>ใส่ลิงก์ Web app และ PIN (เหมือนในแท็บตั้งค่าของแอป)</p><input id="cc-u" placeholder="ลิงก์ Web app (/exec)" style="width:100%;padding:6px;margin:3px 0"><input id="cc-p" type="password" placeholder="PIN" style="width:100%;padding:6px;margin:3px 0">' + btn('บันทึก', '#1240e0') + btn('ยกเลิก', '#555');
+        $('#cc-u').value = cfg.url || '';
+        for (;;) {
+          if (await ask() !== 'บันทึก') { close(); frame.remove(); return; }
+          cfg = { url: $('#cc-u').value.trim(), pin: $('#cc-p').value.trim() };
+          if (cfg.url && cfg.pin) break;
+        }
+        $('#cc-body').innerHTML = '';
       }
-      localStorage.setItem('cpnApp', JSON.stringify(cfg));
-      $('#cc-body').innerHTML = '';
+      T('กำลังโหลดคำสั่งตัดจากชีต…');
+      try {
+        S = await (await fetch(cfg.url + '?action=state&pin=' + encodeURIComponent(cfg.pin))).json();
+        if (S.error === 'pin') { why = 'PIN ไม่ถูกต้อง ใส่ใหม่'; cfg.pin = ''; localStorage.removeItem('cpnApp'); continue; }
+        if (S.error) throw S.error;
+      } catch (e) { why = 'ต่อชีตไม่ได้ (' + e + ') เช็คลิงก์ Web app'; cfg.pin = ''; localStorage.removeItem('cpnApp'); continue; }
+      localStorage.setItem('cpnApp', JSON.stringify(cfg)); T(''); break;
     }
-    /* ---------- plan ---------- */
-    T('กำลังโหลดคำสั่งตัดจากชีต…');
-    const S = await (await fetch(cfg.url + '?action=state&pin=' + encodeURIComponent(cfg.pin))).json();
-    if (S.error) throw 'ชีต: ' + S.error;
     const real = {}; for (const i of S.items || []) { real[k(i.sn)] = i.sn; real[k(i.sn).replace(/^0+/, '')] = real[k(i.sn).replace(/^0+/, '')] || i.sn; }
     const stat = {};
     for (const [key, s] of Object.entries(S.status || {})) { const sn = real[key] || key; stat[sn] = { ...(stat[sn] || {}), ...s }; }
