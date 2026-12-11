@@ -242,6 +242,7 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
+    if(!wo&&b.dataset.ok!=='1'){b.dataset.ok='1';b.dataset.t=b.textContent;b.textContent='ไม่มี WO · กดอีกครั้งเพื่อยืนยัน';b.style.background='#e67e22';toast('กลุ่มนี้ไม่มี WO ระบบตัดอัตโนมัติยังทำไม่ได้ ถ้ายังจะส่งคำสั่ง กดปุ่มอีกครั้ง');setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent=b.dataset.t;b.style.background=''}},8000);return}
     const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));window.open(CRMHOME,'_blank');toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว · ในหน้า CRM ที่เปิดขึ้น กดบุ๊กมาร์ก "ตัดของใน CRM"`);return}
   if(a==='uncutreq'){actMany(b.dataset.sns.split('\n').map(s=>[s,'cutreq','']));toast('ยกเลิกคำสั่งตัดแล้ว');return}
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
