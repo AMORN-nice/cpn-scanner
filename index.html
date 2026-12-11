@@ -35,6 +35,7 @@ input,select,textarea{padding:8px 10px;border:1px solid var(--line);border-radiu
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:start;padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:13px}
 td.sn{font-family:"Space Grotesk",monospace;overflow-wrap:anywhere}td button{min-height:36px;padding:3px 10px;font-size:13.5px}
 .pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:12.5px;white-space:nowrap;border:1px solid currentColor}
+details.sec>summary{cursor:pointer;font-weight:bold;padding:10px 12px;margin-top:14px;background:#e8eefc;border-radius:6px}details.sec>summary span{font-weight:normal;color:var(--mut)}details.gd>summary{cursor:pointer;list-style:none}details.gd>summary::-webkit-details-marker{display:none}details.gd>summary::before{content:'▸'}details.gd[open]>summary::before{content:'▾'}
 .p-found{color:var(--ok)}.p-missing{color:var(--bad)}.p-none{color:var(--mut)}.p-cut{color:var(--cut)}.p-old{color:var(--mut);border-style:dashed}
 .note{font-size:13px;color:var(--mut)}.empty{padding:26px;text-align:center;color:var(--mut)}
 .card{border:2px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
@@ -149,7 +150,8 @@ function btns(i,mode){const sn=esc(i.sn);
   if(mode==='done')return`<button data-a="uncut" data-sn="${sn}">ยกเลิกตัด</button>`;return''}
 const table=(l,mode)=>l.length?`<table class="stack"><thead><tr><th>Serial</th><th>ชื่อ</th><th>สถานะ</th><th>ผลจาก CRM</th><th>STRF / งาน</th><th></th></tr></thead><tbody>${l.map(i=>`<tr><td class="sn">${esc(i.sn)}</td><td>${esc(i.name)}</td><td>${pill(i)}</td><td>${esc(i.res||'ยังไม่เช็ค')}<div class="note">${esc(i.why)}</div></td><td>${esc(i.strf||'-')}<div class="note">${esc(job(i))}</div></td><td><div class="row" style="margin:0">${btns(i,typeof mode==='function'?mode(i):mode)}</div></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ไม่มีรายการ</div>';
 const tsv=l=>['Serial\tชื่อสินค้า\tสถานะ\tผล\tSTRF\tWO\tSO\tSTRF ที่ตัด\tWO ที่จะตัดเข้า\tปลายทาง\tDescription',...l.map(i=>[i.sn,i.name,st(i).cut?'ตัดแล้ว':st(i).st||'',i.res,i.strf,i.wo,i.so,st(i).cutstrf||'',st(i).cutwo||'',destOf(i),(i.desc||'').replace(/\s+/g,' ')].join('\t'))].join('\n');
-let lists={},filt={q:'',s:'all'};
+let lists={},filt={q:'',s:'all'},cntOpen=LS.get('cntOpen',{}),drafts={};
+document.addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.k||filt.q)return;cntOpen[d.dataset.k]=d.open;LS.set('cntOpen',cntOpen)},true);
 
 const nodeOf=i=>{const d=String(i.desc||''),m={},pos=[];for(const x of d.matchAll(/\b([A-Z]{3}-[A-Z]{3})\b\s*\(?\s*([\u0E00-\u0E7F]+)?/g)){if(!m[x[1]]||!m[x[1]].includes(' '))m[x[1]]=x[1]+(x[2]?' '+x[2]:'');pos.push([x.index,x[1]])}
   const v=Object.keys(m);if(v.length===1)return m[v[0]];if(!v.length)return 'ไม่ระบุปลายทาง';
@@ -172,8 +174,10 @@ function subs(a){const g={};for(const i of a){const kk=job(i)||i.strf||'ไม�
 const same=(a,f)=>{const v=[...new Set(a.map(f))];return v.length===1?v[0]:''};
 const CRM='http://203.151.143.173:8080/app/index.php/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=';
 function cutForm(a){const q=a.filter(i=>st(i).cutreq),sns=esc(a.map(i=>i.sn).join('\n'));return q.length===a.length?`<span class="pill" style="flex:1 1 100%">รอระบบตัด (${q.length} ชิ้น) · ส่งคำสั่งโดย ${esc(st(q[0]).by||'-')} · เปิด CRM แล้วกดบุ๊กมาร์ก "ตัดของใน CRM"</span><a href="${CRMHOME}" data-crm="1" style="padding:8px 12px;border:1px solid #c0392b;color:#c0392b;border-radius:8px;text-decoration:none">เปิด CRM</a><button data-a="uncutreq" data-sns="${sns}">ยกเลิกคำสั่งตัด</button>`:`<button class="cutb" data-a="cutreq" data-sns="${sns}">ตัดของเลย (${a.length})</button>`}
-function gform(a){const sns=esc(a.map(i=>i.sn).join('\n'));const wo=same(a,i=>st(i).cutwo||'')||same(a,i=>i.wo||''),ds=same(a,i=>st(i).dest||'')||a.map(autoDest).find(Boolean)||'';
-  const setWo=same(a,i=>st(i).cutwo||''),setDs=same(a,i=>st(i).dest||'');
+function gform(a){const raw=a.map(i=>i.sn).join('\n'),sns=esc(raw);let wo=same(a,i=>st(i).cutwo||'')||same(a,i=>i.wo||''),ds=same(a,i=>st(i).dest||'')||a.map(autoDest).find(Boolean)||'';
+  let setWo=same(a,i=>st(i).cutwo||''),setDs=same(a,i=>st(i).dest||'');
+  /* typed but not sent yet: kept until "ตัดของเลย" */
+  if(drafts['cutwo|'+raw]!=null){wo=drafts['cutwo|'+raw];setWo=1}if(drafts['dest|'+raw]!=null){ds=drafts['dest|'+raw];setDs=1}
   return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`}
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
   document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('cur',a.hash==='#'+tab));
@@ -193,9 +197,13 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     const old2=LS.get('scans2',[]);
     $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
     const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:filt.s==='found'?st(i).st==='found'||!!st(i).cut:st(i).st===filt.s&&!st(i).cut))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
-    const g={};for(const i of l)(g[i.name]=g[i.name]||[]).push(i);
-    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?Object.entries(g).map(([n,a])=>`<div class="grp"><b>${esc(n)}</b><span>${a.filter(i=>cur(i)==='found').length}/${a.length} พบรอบนี้</span></div>${table(a,'count')}`).join(''):'<div class="empty">ไม่มีรายการ</div>';
+    /* 3 sections (found incl. cut / missing / not checked yet), each grouped by item name; sections and groups open/close and stay that way */
+    const sec=i=>st(i).cut||cur(i)==='found'?'found':cur(i)==='missing'?'missing':'none',op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
+    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบแล้ว (รวมที่ตัดแล้ว)'],['missing','ไม่พบ'],['none','ยังไม่ได้ตรวจ']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
+      const g={};for(const i of a)(g[i.name]=g[i.name]||[]).push(i);
+      return`<details class="sec" data-k="s:${s}"${op('s:'+s)?' open':''}><summary>${t} <span>${a.length} ชิ้น</span></summary>${Object.entries(g).map(([n,b])=>{const kk='g:'+s+'|'+n;return`<details class="gd" data-k="${esc(kk)}"${op(kk)?' open':''}><summary class="grp"><b>${esc(n)}</b><span>${b.length} ชิ้น</span></summary>${table(b,'count')}</details>`}).join('')}</details>`}).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
+  if(tab==='cut'&&document.activeElement&&document.activeElement.matches&&document.activeElement.matches('#view [data-gwo],#view [data-gdest]'))return;
   if(tab==='cut'){const all=filt.c!=='need';const inst=i=>i.res==='ติดตั้ง'&&st(i).st!=='found'&&!st(i).cut;const pool=all?S.items.filter(inst):S.items.filter(needCut),done=S.items.filter(i=>st(i).cut),g={};
     const gl={};for(const i of pool){const q=gkey(i);gl[q.k]=gl[q.k]||q.l;(g[q.k]=g[q.k]||[]).push(i)}lists.cut=all?pool:[...pool,...done];
     const rk=kk=>kk[0]==='J'?1:kk[0]==='S'?2:0;const ent=Object.entries(g).sort((x,y)=>rk(x[0])-rk(y[0])||y[1].length-x[1].length);
@@ -261,7 +269,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   const a=b.dataset.a,sn=b.dataset.sn;
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
     if(!wo&&b.dataset.ok!=='1'){b.dataset.ok='1';b.dataset.t=b.textContent;b.textContent='ไม่มี WO · กดอีกครั้งเพื่อยืนยัน';b.style.background='#e67e22';toast('กลุ่มนี้ไม่มี WO ระบบจะเปิดใบจากเมนู Stock Transfer ไปที่ Node ปลายทาง ถ้าถูกต้อง กดปุ่มอีกครั้ง');setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent=b.dataset.t;b.style.background=''}},8000);return}
-    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));openCrm();toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว · ในหน้า CRM ที่เปิดขึ้น กดบุ๊กมาร์ก "ตัดของใน CRM"`);return}
+    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));delete drafts['cutwo|'+b.dataset.sns];delete drafts['dest|'+b.dataset.sns];openCrm();toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว · ในหน้า CRM ที่เปิดขึ้น กดบุ๊กมาร์ก "ตัดของใน CRM"`);return}
   if(a==='uncutreq'){actMany(b.dataset.sns.split('\n').map(s=>[s,'cutreq','']));toast('ยกเลิกคำสั่งตัดแล้ว');return}
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
@@ -272,8 +280,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
     LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}
   if(b.dataset.t){const c=b.dataset.c;tray=tray.filter(x=>x!==c);LS.set('tray',tray);if(b.dataset.t==='add')act(c,'extra');render()}
   if(b.dataset.x){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
-document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};const f=d.gwo!=null?'cutwo':d.gdest!=null?'dest':'';if(!f)return;const sns=(d.gwo??d.gdest).split('\n'),v=t.value.trim();
-  actMany(sns.map(sn=>[sn,f,v]));toast((f==='cutwo'?'WO':'ปลายทาง')+(v?' บันทึกแล้ว ':' ล้างแล้ว ')+sns.length+' ชิ้น')});
+/* WO / ปลายทาง are not saved while typing: only kept as a draft, saved when "ตัดของเลย" is pressed */
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset||{};const f=d.gwo!=null?'cutwo':d.gdest!=null?'dest':'';if(!f)return;drafts[f+'|'+(d.gwo??d.gdest)]=t.value;t.style.color=''});
 addEventListener('hashchange',render);
 addEventListener('online',flush);
 render();load();
