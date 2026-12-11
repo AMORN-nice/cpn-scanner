@@ -86,10 +86,11 @@
     }
     if (!Array.isArray(S.rx)) throw 'ชีตยังไม่รองรับรับของเข้า: ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน';
 
-    /* 1. scan the list of STRFs to CPN1 (newest first) */
-    const open = [];
-    let total = 0;
-    for (let n = 1; n <= MAXPAGES; n++) {
+    /* 1. scan the list of STRFs to CPN1 (newest first). After the first full pull only the STRFs newer than the
+       newest one seen last time are read (rxTop); the ones already in the list are re-read one by one below. */
+    const top = S.rxTop || '', open = [];
+    let total = 0, newest = '', reached = false;
+    for (let n = 1; n <= MAXPAGES && !reached; n++) {
       T(`ค้นใบที่โอนเข้า CPN1 · หน้า ${n}`); bar(n / MAXPAGES * 0.5);
       const d = await get(listUrl(n));
       if (n === 1) total = +((d.querySelector('.summary') || {}).textContent || '').replace(/[^\d]/g, '') || 0;
@@ -97,30 +98,35 @@
       if (!rows.length) break;
       for (const r of rows) {
         const td = [...r.querySelectorAll('td')].map(x => x.textContent.trim()), a = r.querySelector('a[href*="stockTransfers/default/details"]');
+        if (!newest) newest = td[1];
+        if (top && td[1] <= top) { reached = true; break; }
         if (!/CPN1/.test(td[4] || '')) continue;
         if (!DONE.test(td[2] || '')) open.push({ name: td[1], id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1], status: td[2], from: td[3] });
       }
       if (n * 10 >= total) break;
     }
     await clearSearch();
+    /* STRFs already in the list: re-read them too (status may have moved on) */
+    for (const x of S.rx) if (!open.some(o => o.name === x.name)) open.push({ name: x.name, id: x.id, status: x.status, from: x.from });
 
-    /* 2. read each waiting STRF */
+    /* 2. read each waiting STRF; drop it if it is finished now */
     const out = [];
     for (let i = 0; i < open.length; i++) {
       const o = open[i];
       T(`อ่านใบ ${i + 1}/${open.length} · ${o.name}`); bar(0.5 + (i + 1) / Math.max(1, open.length) * 0.45);
-      out.push({ ...o, ...(await details(o.id)), name: o.name, id: o.id, seen: new Date().toISOString() });
+      const D = await details(o.id);
+      if (!DONE.test(D.status)) out.push({ ...o, ...D, name: o.name, id: o.id, seen: new Date().toISOString() });
     }
 
     /* 3. write: every waiting STRF, and remove ones that are no longer waiting */
     T('บันทึกลงชีต…');
     const time = new Date().toISOString(), E = (sn, action, note) => ({ sn, action, note, by: 'รับของเข้า', time });
     const now = new Set(out.map(x => x.name));
-    const entries = [...out.map(x => E(x.name, 'rx', JSON.stringify(x))), ...S.rx.filter(x => !now.has(x.name)).map(x => E(x.name, 'rx', '')), E('rx', 'rxat', '')];
+    const entries = [...out.map(x => E(x.name, 'rx', JSON.stringify(x))), ...S.rx.filter(x => !now.has(x.name)).map(x => E(x.name, 'rx', '')), E('rx', 'rxat', newest > top ? newest : top)];
     const r = await (await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ pin: cfg.pin, action: 'log', entries }) })).json();
     if (r.error) throw 'ชีต: ' + r.error;
     bar(1, '#1e9e4a');
-    T(`เสร็จแล้ว · ใบรอรับ ${out.length} ใบ (จากใบที่โอนเข้า CPN1 ทั้งหมด ${total} ใบ)`);
+    T(`เสร็จแล้ว · ใบรอรับ ${out.length} ใบ` + (top ? ` (ดูเพิ่มจากที่ดึงไว้ล่าสุด ${top})` : ` (ดึงครั้งแรก จากใบที่โอนเข้า CPN1 ${total} ใบ)`));
     $('#rx-body').innerHTML = (out.length ? out.map(x => `<div>${esc(x.name)} · ${esc(x.status)} · จาก ${esc(x.from)} · ${x.items.length} รายการ</div>`).join('') : '<div>ไม่มีใบที่รออยู่</div>') + btn('ปิด', '#555');
     setTimeout(close, 20000); await ask(); close();
   } catch (e) {
