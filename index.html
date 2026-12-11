@@ -78,7 +78,7 @@ let bySn={},byNorm={};
 const index=()=>{bySn={};byNorm={};for(const i of S.items){bySn[k(i.sn)]=i;byNorm[norm(i.sn)]=i}};
 const find=c=>bySn[k(c)]||byNorm[norm(c)];
 const st=i=>S.status[k(i.sn)]||{};
-const cur=i=>{const s=st(i);return s.round===S.round?s.st||'none':'none'};
+const cur=i=>{const s=st(i);if(s.fixed)return'found';return s.round===S.round?s.st||'none':'none'};
 const old=i=>{const s=st(i);return s.round&&s.round!==S.round&&s.st?s:null};
 const job=i=>[i.wo&&'WO '+i.wo,i.so&&'SO '+i.so].filter(Boolean).join(' / ');
 const missing=i=>st(i).st==='missing'&&!st(i).fixed;const fixed=i=>!!st(i).fixed;
