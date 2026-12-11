@@ -88,7 +88,7 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {}, rx = {}, ret = {}, inst = {};
+  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, strfs = {};
   let rxAt = '', rxTop = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
@@ -98,6 +98,8 @@ function state_() {
     if (l.action === 'ret') { if (l.note) { try { ret[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete ret[l.sn]; return; }
     /* installs at a customer (ติดตั้งลูกค้า): sn = job id, note = JSON, empty note = cancelled */
     if (l.action === 'inst') { if (l.note) { try { inst[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete inst[l.sn]; return; }
+    /* item list of an incoming STRF, written by the CRM check (strfi): sn = STRF name, note = JSON */
+    if (l.action === 'strfi') { try { strfs[l.sn] = JSON.parse(l.note); } catch (e) {} return; }
     if (l.action === 'rxat') { rxAt = l.time; if (l.note) rxTop = l.note; return; }
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
     if (l.action === 'delextra') { delete extras[k]; return; }
@@ -114,7 +116,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -639,10 +641,15 @@ function enrichRun_(since) {
   const todo = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).map(r => r.sn);
   const WH = 'CPN1', cache = {}, out = [];
   const SPARE = /spare|สแปร|คืน|เก็บอุปกรณ์กลับ|เก็บกลับ|ยกเลิกใช้งาน/i, INST = /ติดตั้ง|ใช้ 2 ตัว|replace|ทดแทนตัวเสีย/i;
-  const strf = id => cache[id] || (cache[id] = (() => { const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + id), c = n => cell_(h, n).text;
-    return { name: c('Name'), created: c('Created Date'), from: c('From Location'), wo: c('Workorder'), so: c('Service Order'), desc: c('Description') }; })());
-  let errs = 0;
-  for (let ei = 0; ei < todo.length; ei++) {
+  /* AMORN 2026-12-11: check by STRF. Read the whole STRF once (all its serials), log its item list (strfi), then check its other serials next */
+  const strfi = [];
+  const strf = id => cache[id] || (cache[id] = (() => { const P = strfRead_(id);
+    strfi.push({ sn: P.name, action: 'strfi', by: 'ระบบเช็ค', time: new Date().toISOString(), note: JSON.stringify({ id: id, name: P.name, wo: P.wo, so: P.so, site: P.site, from: P.from, to: P.to, date: P.date, desc: String(P.desc || '').slice(0, 300), sns: P.sns }) });
+    const rest = todo.slice(ei + 1), sib = rest.filter(x => hasSn_(P.sns, x));
+    if (sib.length) todo.splice(ei + 1, rest.length, ...sib, ...rest.filter(x => !hasSn_(P.sns, x)));
+    return { name: P.name, created: P.date, from: P.from, wo: P.wo, so: P.so, desc: P.desc }; })());
+  let errs = 0, ei = 0;
+  for (ei = 0; ei < todo.length; ei++) {
     const sn = todo[ei];
     if (late_()) break;
     prog_('เช็ค ' + sn + ' (' + (ei + 1) + '/' + todo.length + ' ในชุดนี้)', ei / todo.length);
@@ -667,9 +674,9 @@ function enrichRun_(since) {
       if (latest && ws && latest !== ws) o.why += '; แถวล่าสุดไม่มี STRF ใช้ STRF ก่อนหน้า';
       out.push(o);
     } catch (e) { errs++; }
-    if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); } finally { lock.releaseLock(); } }
+    if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); if (strfi.length) log_(strfi.splice(0)); } finally { lock.releaseLock(); } }
   }
-  if (out.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out); } finally { lock.releaseLock(); } }
+  if (out.length || strfi.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { if (out.length) enrich_(out); if (strfi.length) log_(strfi); } finally { lock.releaseLock(); } }
   const left = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).length;
   return { ok: true, total: todo.length, left: left, errs: errs };
 }
