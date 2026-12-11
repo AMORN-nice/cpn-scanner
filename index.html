@@ -209,7 +209,9 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
     <p><a href="${esc(bm)}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็ค CRM → ชีต</a></p><details><summary class="note">หรือคัดลอกโค้ดไปสร้างบุ๊กมาร์กเอง</summary><code>${esc(bm)}</code></details>
     <h3>ปุ่มเช็คสถานะ STRF (หน้ารอ Approve)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์กเหมือนกัน เปิดหน้า CRM แล้วกด มันจะอ่านสถานะใบ STRF ที่รอ Approve จาก CRM (อ่านอย่างเดียว) แล้วเขียนลงชีต ใบที่ Approved แล้วจะหายจากหน้ารอ Approve</p>
-    <p><a href="${esc(bm.replace('enrich.js','sync.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็คสถานะ STRF</a></p>`;
+    <p><a href="${esc(bm.replace('enrich.js','sync.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็คสถานะ STRF</a></p>
+    <h3>ปุ่มตัดของใน CRM (ทำงานจริงใน CRM)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์ก เปิดหน้า CRM ที่ล็อกอินแล้วกด มันจะแสดงรายการที่กด "ตัดของเลย" ไว้ก่อน ยังไม่ทำอะไรจนกว่าจะกด "เริ่มตัด" แล้วจะเปิด STRF จาก WO, Approve ครั้งแรก, ใส่ของทีละ Serial พร้อมแถบความคืบหน้า เสร็จแล้วบันทึกกลับลงชีต ของที่ไม่มี WO ยังไม่รองรับ</p>
+    <p><a href="${esc(bm.replace('enrich.js','cut.js'))}" style="display:inline-block;padding:10px 14px;background:#c0392b;color:#fff;border-radius:8px;text-decoration:none">ตัดของใน CRM</a></p>`;
     $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
   v.innerHTML='<div class="empty">ส่วนตัดของและรับของเข้าจะเพิ่มหลังจากคุณสอนขั้นตอน</div>'}
 

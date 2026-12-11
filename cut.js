@@ -1,0 +1,226 @@
+/* Runs inside the ZurmoCRM tab (bookmarklet, or injected by Claude). WRITES to CRM.
+   For every item the app queued with "ตัดของเลย" (action cutreq), grouped by WO:
+   1. open a Stock Transfer from the WO (same form as clicking Create in the WO's Stock Transfers box)
+      customer job (WO has SO)  -> To ASSET@Customer, keep the form's own autofill
+      node job (WO has no SO)   -> To ASSET@ITEL_Site + Site found from the WO's Customer text
+   2. Save, then Approve once (Initial -> Pending Checks)
+   3. add each serial as a Stock Transfer Item (Install, 1, 1), only if CRM shows it in CPN1 and In Stock
+   4. write the result back to the sheet (cut + STRF no.), items that failed stay queued.
+   Shows the plan first and does nothing in CRM until "เริ่มตัด" is pressed. */
+(async () => {
+  if (window.__cpnCut) return; window.__cpnCut = 1;
+  const A = '/app/index.php';
+  const ID = { requestor: [1397, 'อภิสิทธิ์ แพงศรี 0917734518'], from: [16, 'CPN1-คลังชุมพร'], toCustomer: [470, 'ASSET@Customer'],
+    toSite: [539, 'ASSET@ITEL_Site'], checked: [179, 'ชาญวิทย์ พลทอง 0917704929'], confirmed: [166, 'สุรเทพ จินดานิมิตร 091-773-5148'],
+    verified: [1, 'Super User 091-773-5122'], approved: [1, 'Super User 091-773-5122'] };
+  const SAP = 'ASSET_STRF_Between_StorageLocation';
+  const w = ms => new Promise(r => setTimeout(r, ms));
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const get = async u => new DOMParser().parseFromString(await (await fetch(u, { credentials: 'include' })).text(), 'text/html');
+  const k = s => String(s).trim().toLowerCase();
+
+  let cfg = {};
+  try { cfg = JSON.parse(localStorage.getItem('cpnApp') || '{}'); } catch (_) {}
+  if (!cfg.url || !cfg.pin) {
+    cfg.url = (prompt('วางลิงก์ Web app ของ Apps Script', cfg.url || '') || '').trim();
+    cfg.pin = (prompt('ใส่ PIN', cfg.pin || '') || '').trim();
+    if (!cfg.url || !cfg.pin) { window.__cpnCut = 0; return; }
+    localStorage.setItem('cpnApp', JSON.stringify(cfg));
+  }
+
+  /* ---------- panel ---------- */
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:999999;background:#fff;color:#111;border:2px solid #c0392b;border-radius:8px;padding:12px 14px;width:560px;max-height:85vh;overflow:auto;font:14px sans-serif;box-shadow:0 2px 12px rgba(0,0,0,.35)';
+  box.innerHTML = '<b>ตัดของใน CRM</b><div id="cc-st" style="margin:6px 0"></div><div style="background:#eee;border-radius:4px;height:14px;overflow:hidden"><div id="cc-bar" style="height:100%;width:0;background:#c0392b;transition:width .3s"></div></div><div id="cc-body" style="margin-top:8px"></div><div id="cc-log" style="margin-top:8px;font-size:12px;white-space:pre-wrap"></div>';
+  document.body.appendChild(box);
+  const $ = s => box.querySelector(s);
+  const T = t => $('#cc-st').textContent = t;
+  const bar = p => $('#cc-bar').style.width = Math.round(p * 100) + '%';
+  const L = t => { $('#cc-log').textContent += t + '\n'; };
+  const close = () => { box.remove(); window.__cpnCut = 0; };
+  const btn = (txt, bg) => `<button data-b="${txt}" style="margin:8px 6px 0 0;padding:8px 14px;border:0;border-radius:6px;background:${bg};color:#fff;font-size:14px;cursor:pointer">${txt}</button>`;
+  const ask = (...b) => new Promise(r => { box.querySelectorAll('[data-b]').forEach(e => e.onclick = () => r(e.dataset.b)); });
+
+  /* ---------- sheet ---------- */
+  const log = async entries => {
+    if (!entries.length) return;
+    const r = await (await fetch(cfg.url, { method: 'POST', body: JSON.stringify({ pin: cfg.pin, action: 'log', entries }) })).json();
+    if (r.error) throw 'ชีต: ' + r.error;
+  };
+  const E = (sn, action, note) => ({ sn, action, note: note == null ? '' : String(note), by: 'ระบบตัด', time: new Date().toISOString() });
+
+  /* ---------- iframe helpers ---------- */
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;left:-3000px;top:0;width:1000px;height:800px';
+  document.body.appendChild(frame);
+  const open = url => new Promise((res, rej) => { const t = setTimeout(() => rej('โหลดหน้าไม่ขึ้น'), 60000); frame.onload = () => { clearTimeout(t); res(); }; frame.src = url; });
+  const nav = (pred, ms = 60000) => new Promise((res, rej) => {
+    const t0 = Date.now();
+    const tick = () => { let h = ''; try { h = frame.contentWindow.location.href; } catch (_) {}
+      if (pred(h) && frame.contentDocument.readyState === 'complete') return res(h);
+      if (Date.now() - t0 > ms) return rej('รอนานเกินไป'); setTimeout(tick, 400); };
+    tick();
+  });
+  const fd = () => frame.contentDocument, fw = () => frame.contentWindow;
+  const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await w(300); } return null; };
+  const setPick = (attr, pair) => { const d = fd(); d.querySelector(`[name="StockTransfer[${attr}][id]"]`).value = pair[0]; d.querySelector(`[name="StockTransfer_${attr}_name"]`).value = pair[1]; };
+  const clickSave = () => { const b = [...fd().querySelectorAll('a,button,input[type=submit]')].find(e => (e.innerText || e.value || '').trim() === 'Save'); if (!b) throw 'ไม่เจอปุ่ม Save'; b.click(); };
+  const formErrors = () => [...fd().querySelectorAll('.errorMessage,.errorSummary')].map(e => e.innerText.trim()).filter(Boolean).join(' / ');
+
+  /* ---------- CRM reads ---------- */
+  const woPage = async wo => {
+    const id = (wo.match(/-(\d+)$/) || [])[1];
+    if (!id) throw 'เลข WO ไม่ถูกรูปแบบ: ' + wo;
+    const d = await get(`${A}/workorders/default/details?id=${id}`);
+    if (!d.body.innerText.includes(wo)) throw 'เปิด ' + wo + ' ใน CRM ไม่เจอ';
+    const strfs = [...d.querySelectorAll('table.items a[href*="stockTransfers/default/details"]')].map(a => ({ name: a.textContent.trim(), id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1] })).filter(x => /^STRF-/.test(x.name));
+    const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === 'Customer');
+    return { id, strfs, customer: th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : '' };
+  };
+  const strfPage = async id => {
+    const d = await get(`${A}/stockTransfers/default/details?id=${id}`);
+    const cell = n => { const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === n); return th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : ''; };
+    const box = [...d.querySelectorAll('table')].find(t => /Supplied/.test(t.innerText) && /Serial/.test(t.innerText));
+    const sns = box ? [...box.querySelectorAll('tbody tr')].map(r => { const c = r.querySelectorAll('td'); return c.length > 5 ? c[5].textContent.trim() : ''; }).filter(Boolean) : [];
+    return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), sns };
+  };
+  const findSite = async customer => {
+    const m = customer.match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
+    const list = await (await fetch(`${A}/sites/default/autoComplete?term=${encodeURIComponent(m[0])}`, { credentials: 'include' })).json();
+    const hit = list.filter(s => s.id && customer.includes(String(s.value).trim()));
+    hit.sort((a, b) => String(b.value).trim().length - String(a.value).trim().length);
+    if (!hit.length || (hit[1] && String(hit[1].value).trim().length === String(hit[0].value).trim().length)) return null;
+    return [hit[0].id, String(hit[0].value).trim()];
+  };
+
+  try {
+    /* ---------- plan ---------- */
+    T('กำลังโหลดคำสั่งตัดจากชีต…');
+    const S = await (await fetch(cfg.url + '?action=state&pin=' + encodeURIComponent(cfg.pin))).json();
+    if (S.error) throw 'ชีต: ' + S.error;
+    const real = {}; for (const i of S.items || []) { real[k(i.sn)] = i.sn; real[k(i.sn).replace(/^0+/, '')] = real[k(i.sn).replace(/^0+/, '')] || i.sn; }
+    const stat = {};
+    for (const [key, s] of Object.entries(S.status || {})) { const sn = real[key] || key; stat[sn] = { ...(stat[sn] || {}), ...s }; }
+    const groups = {}, noWo = [];
+    for (const [sn, s] of Object.entries(stat)) {
+      if (!s.cutreq || s.cut) continue;
+      let wo = s.cutwo || ''; try { wo = JSON.parse(s.cutreq).wo || wo; } catch (_) {}
+      wo = String(wo).trim().toUpperCase();
+      if (!/^WO\d{4}-\d+$/.test(wo)) { noWo.push(sn); continue; }
+      (groups[wo] = groups[wo] || []).push({ sn, s });
+    }
+    const wos = Object.keys(groups);
+    if (!wos.length) {
+      $('#cc-body').innerHTML = (noWo.length ? `<p>มี ${noWo.length} ชิ้นที่ไม่มี WO (ยังไม่รองรับ): ${esc(noWo.join(', '))}</p>` : '') + '<p>ไม่มีคำสั่งตัดที่รออยู่</p>' + btn('ปิด', '#555');
+      T(''); await ask(); close(); return;
+    }
+    $('#cc-body').innerHTML = '<p>จะเปิด STRF ใน CRM ตามรายการนี้ (จาก CPN1-คลังชุมพร)</p>' +
+      wos.map(wo => { const a = groups[wo], old = a.find(x => x.s.cutstrf); return `<div style="margin:6px 0;padding:6px;border:1px solid #ddd;border-radius:6px"><b>${esc(wo)}</b> · ${a.length} ชิ้น${old ? ` · ใช้ใบเดิม ${esc(old.s.cutstrf)}` : ''}<br><small>${esc(a.map(x => x.sn).join(', '))}</small></div>`; }).join('') +
+      (noWo.length ? `<p style="color:#a00">ข้าม ${noWo.length} ชิ้นที่ไม่มี WO: ${esc(noWo.join(', '))}</p>` : '') +
+      btn('เริ่มตัด', '#c0392b') + btn('ยกเลิก', '#555');
+    T(`${wos.length} ใบ · ${wos.reduce((n, wo) => n + groups[wo].length, 0)} ชิ้น`);
+    if (await ask() !== 'เริ่มตัด') { close(); return; }
+    $('#cc-body').innerHTML = '';
+
+    /* ---------- run ---------- */
+    const total = wos.reduce((n, wo) => n + groups[wo].length + 2, 0); let done = 0;
+    const step = () => bar(++done / total);
+    const summary = [];
+    for (let g = 0; g < wos.length; g++) {
+      const wo = wos[g], items = groups[wo], tag = `ใบ ${g + 1}/${wos.length} · ${wo}`;
+      try {
+        const W = await woPage(wo);
+        /* 1-2. STRF: reuse one this script already opened for these items, else create */
+        let strf = null;
+        const old = items.map(x => x.s).find(s => s.cutstrf && s.strfid);
+        if (old) { strf = { name: old.cutstrf, id: old.strfid }; L(`${wo}: ใช้ใบเดิม ${strf.name}`); }
+        else {
+          T(tag + ' · เปิดใบ STRF');
+          await open(`${A}/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=${W.id}&relationModuleId=workorders&redirectUrl=${encodeURIComponent(`${A}/workorders/default/details?id=${W.id}`)}`);
+          await w(2500);
+          const d = fd(), q = n => d.querySelector(`[name="${n}"]`);
+          if (!q('StockTransfer[workorder][id]') || q('StockTransfer[workorder][id]').value !== W.id) throw 'ฟอร์ม STRF ไม่ผูกกับ ' + wo;
+          const customer = !!q('StockTransfer[serviceOrder][id]').value;
+          q('StockTransfer[sapStockTransferType][value]').value = SAP;
+          setPick('requestor', ID.requestor); setPick('fromWarehouse', ID.from);
+          setPick('checkedBy', ID.checked); setPick('confirmedBy', ID.confirmed); setPick('verifiedBy', ID.verified); setPick('approvedBy', ID.approved);
+          if (customer) setPick('toWarehouse', ID.toCustomer);
+          else {
+            const site = await findSite(W.customer);
+            if (!site) throw `หา Site ของ Node ไม่เจอจาก "${W.customer}" (ไม่เดา)`;
+            setPick('toWarehouse', ID.toSite); setPick('site', site);
+          }
+          clickSave();
+          await nav(h => /workorders\/default\/details/.test(h) || formErrors(), 60000).catch(() => {});
+          if (!/workorders\/default\/details/.test(fw().location.href)) throw 'บันทึกใบ STRF ไม่ผ่าน: ' + (formErrors() || 'ไม่ทราบสาเหตุ');
+          const after = await woPage(wo), before = new Set(W.strfs.map(x => x.name));
+          const fresh = after.strfs.filter(x => !before.has(x.name));
+          if (fresh.length !== 1) throw 'หาใบ STRF ใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + wo;
+          strf = fresh[0];
+          await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id), E(x.sn, 'cutwo', wo)]));
+          L(`${wo}: เปิดใบ ${strf.name} (${customer ? 'งานลูกค้า' : 'งาน Node'})`);
+        }
+        step();
+        let P = await strfPage(strf.id);
+        if (P.from !== ID.from[1]) throw `${strf.name} ไม่ได้โอนจาก CPN1 หยุดไว้`;
+        if (P.status === 'Initial') {
+          T(tag + ' · Approve ครั้งแรก');
+          await fetch(`${A}/stockTransfers/default/approve?id=${strf.id}`, { credentials: 'include' });
+          P = await strfPage(strf.id);
+        }
+        if (P.status !== 'Pending Checks') throw `${strf.name} สถานะ ${P.status || '?'} (ต้องเป็น Pending Checks) หยุดไว้`;
+        step();
+        /* 3. items */
+        const ok = [], bad = [];
+        for (let n = 0; n < items.length; n++) {
+          const sn = items[n].sn;
+          T(`${tag} · ${strf.name} · ใส่ของ ${n + 1}/${items.length} · ${sn}`);
+          try {
+            if (P.sns.includes(sn)) { ok.push(sn); continue; }
+            await open(`${A}/stockTransferItems/default/createFromRelation?relationAttributeName=stockTransfer&relationModelId=${strf.id}&relationModuleId=stockTransfers&redirectUrl=${encodeURIComponent(`${A}/stockTransfers/default/details?id=${strf.id}`)}`);
+            const $f = await until(() => fw().jQuery && fd().querySelector('#StockTransferItem_warehouseManagement_SelectLink') && fw().jQuery);
+            if (!$f) throw 'เปิดฟอร์มใส่ของไม่ขึ้น';
+            $f('#StockTransferItem_warehouseManagement_SelectLink').click();
+            if (!await until(() => fd().querySelector('#WarehouseManagementsSearchForm_anyMixedAttributes'))) throw 'หน้าค้นหาไม่ขึ้น';
+            await w(500);
+            $f('#WarehouseManagementsSearchForm_anyMixedAttributes').val(sn); $f('#search-formmodal').submit();
+            const rows = await until(() => { const r = [...fd().querySelectorAll('#modalContainer-edit-form table.items tbody tr')]; return r.length && r.every(x => x.innerText.includes(sn)) ? r : null; });
+            if (!rows) throw 'ไม่เจอในคลัง (อาจไม่ In Stock แล้ว)';
+            const row = rows.find(r => [...r.querySelectorAll('td')].some(td => td.textContent.trim() === sn));
+            if (rows.length !== 1 || !row) throw 'เจอหลายแถว ไม่เดา';
+            if (!/CPN1/.test(row.innerText) || !/In Stock/.test(row.innerText)) throw 'ไม่ได้อยู่ CPN1 / In Stock: ' + row.innerText.replace(/\s+/g, ' ');
+            const wm = (row.querySelector('a').getAttribute('href').match(/warehouseManagement_id':(\d+)/) || [])[1];
+            if (!wm) throw 'อ่านรหัสของไม่ได้';
+            $f('#StockTransferItem_warehouseManagement_name').val(row.querySelector('a').textContent.trim());
+            $f('#StockTransferItem_warehouseManagement_id').val(wm).trigger('change');
+            if (!await until(() => fd().querySelector('[name="StockTransferItem[identityNumber]"]').value === sn && fd().querySelector('[name="StockTransferItem[name]"]').value)) throw 'ข้อมูลของไม่เติมให้อัตโนมัติ';
+            const rs = fd().querySelector('[name="StockTransferItem[reason][value]"]');
+            rs.value = [...rs.options].find(o => o.text === 'Install').value; $f(rs).trigger('change');
+            for (const f of ['suppliedQuantity', 'receivedQuantity']) { const e = fd().querySelector(`[name="StockTransferItem[${f}]"]`); if (e.value !== '1') e.value = '1'; }
+            clickSave();
+            await nav(h => /stockTransfers\/default\/details/.test(h) || formErrors(), 60000).catch(() => {});
+            if (!/stockTransfers\/default\/details/.test(fw().location.href)) throw 'บันทึกไม่ผ่าน: ' + (formErrors() || 'ไม่ทราบสาเหตุ');
+            ok.push(sn);
+          } catch (e) { bad.push(sn); L(`  ✗ ${sn}: ${e}`); }
+          step();
+        }
+        /* 4. verify on CRM and write back */
+        P = await strfPage(strf.id);
+        const really = ok.filter(sn => P.sns.includes(sn)), missing = ok.filter(sn => !P.sns.includes(sn));
+        for (const sn of missing) L(`  ✗ ${sn}: บันทึกแล้วแต่ไม่ขึ้นในใบ`);
+        await log(really.flatMap(sn => [E(sn, 'cut'), E(sn, 'cutstrf', strf.name), E(sn, 'strfid', strf.id), E(sn, 'cutwo', wo), E(sn, 'strfst', P.status), E(sn, 'cutreq', '')]));
+        summary.push(`${wo} → ${strf.name}: ใส่ของแล้ว ${really.length}/${items.length}` + (bad.length + missing.length ? ` · ไม่สำเร็จ ${bad.length + missing.length} (ยังค้างคำสั่งตัดไว้)` : ''));
+        L('✓ ' + summary[summary.length - 1]);
+      } catch (e) {
+        summary.push(`${wo}: หยุด · ${e}`); L('✗ ' + wo + ': ' + e);
+        done = Math.max(done, wos.slice(0, g + 1).reduce((n, x) => n + groups[x].length + 2, 0)); bar(done / total);
+      }
+    }
+    bar(1); T('เสร็จแล้ว');
+    $('#cc-body').innerHTML = '<b>สรุป</b><br>' + summary.map(esc).join('<br>') + '<p>ใบที่เปิดจะไปขึ้นในแท็บ "รอ Approve" ของแอป</p>' + btn('ปิด', '#555');
+    window.__cpnCutResult = summary;
+    await ask(); close();
+  } catch (e) {
+    T('ผิดพลาด: ' + e); $('#cc-body').innerHTML = btn('ปิด', '#555'); window.__cpnCutResult = ['ผิดพลาด: ' + e]; await ask(); close();
+  } finally { frame.remove(); }
+})();
