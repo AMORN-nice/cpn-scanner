@@ -405,9 +405,9 @@ function setupView(code){const url=unb64u(code),v=$('#view');$('#tally').style.d
 let finds=[],finding=0;
 function findSn(code){code=String(code).trim();if(!code)return;flash(true,'ค้นหา: '+code);finds=finds.filter(f=>k(f.sn)!==k(code));const f={sn:code,busy:true};finds.unshift(f);finds=finds.slice(0,10);findDraw();finding++;
   api({action:'crm_find',sn:code}).then(j=>{Object.assign(f,j)}).catch(err=>{f.err=String(err)}).finally(()=>{f.busy=false;finding--;findDraw()})}
-function findDraw(){const L=$('#findl');if(!L)return;
+function findDraw(){const L=$('#findl');if(!L)return;L.onclick=e=>{const b=e.target.closest('[data-fx]');if(!b)return;finds=finds.filter(f=>f.sn!==b.dataset.fx);findDraw()};
   L.innerHTML=finds.length?finds.map(f=>{const it=find(f.sn);const loc=f.now?`<b>${esc(f.now.wh)}</b>${f.now.circuit?' · '+esc(f.now.circuit):''}`:'';
-    return`<div class="card"><div class="row" style="margin:0"><code class="grow">${esc(f.sn)}</code>${it?`<span class="pill p-${esc(cur(it))}">อยู่ในรอบตรวจนับ</span>`:''}</div>
+    return`<div class="card"><div class="row" style="margin:0"><code class="grow">${esc(f.sn)}</code>${it?`<span class="pill p-${esc(cur(it))}">อยู่ในรอบตรวจนับ</span>`:''}<button type="button" data-fx="${esc(f.sn)}" aria-label="ปิด" style="padding:2px 10px">✕</button></div>
     ${f.busy?'<div class="note">กำลังค้นใน CRM…</div>':f.err?`<div style="color:var(--bad)">ค้นไม่ได้: ${esc(f.err)}</div>`:!f.found?'<div style="color:var(--bad)">ไม่เจอ Serial นี้ใน CRM</div>':
     `<div>${esc(f.name||'')}</div><div>ตอนนี้อยู่ที่: ${loc||'<span style="color:var(--bad)">ไม่มีแถว Active</span>'}</div>
     ${f.strf?`<div class="note">ใบล่าสุด <a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(f.strf.id)}" target="_blank" rel="noopener">${esc(f.strf.name)}</a> · ${esc(f.strf.status)} · ${esc(f.strf.date)} · ${esc(f.strf.from)} → ${esc(f.strf.to)}${f.strf.site?' ('+esc(f.strf.site)+')':''}</div><div class="note">${esc([f.strf.wo&&'WO '+f.strf.wo,f.strf.so&&'SO '+f.strf.so].filter(Boolean).join(' · '))}</div><div class="note">${esc(f.strf.desc||'')}</div>`:''}
