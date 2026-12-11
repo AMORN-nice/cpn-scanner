@@ -170,8 +170,10 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
   if(tab==='lost'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
   if(tab==='extra'){v.innerHTML=`<p class="help">Serial ที่เจอในคลังแต่ไม่อยู่ในรายการรอบนี้</p>`+(S.extras.length?`<table class="stack"><thead><tr><th>Serial</th><th>เวลา</th><th>โดย</th><th></th></tr></thead><tbody>${S.extras.map(x=>`<tr><td class="sn">${esc(x.sn)}</td><td>${esc(new Date(x.time).toLocaleString('th-TH'))}</td><td>${esc(x.by)}</td><td><button data-a="delextra" data-sn="${esc(x.sn)}">ลบ</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ยังไม่มี</div>');return}
   if(tab==='import'){v.innerHTML=`<p class="help">เลือกไฟล์ตารางตรวจนับเดือนใหม่ (.xlsx) แอปจะดึงชีต ZASS เฉพาะคลังที่กำหนด แล้วสร้างรอบใหม่ ผลตรวจและผล CRM ของ Serial เดิมจะยกมาให้</p>
-    <div class="row"><input type="file" id="xf" accept=".xlsx,.xls" class="grow"></div><div class="row"><label>คลัง <input id="xwh" value="CPN1" size="6"></label><label>ชื่อรอบ <input id="xr" size="10" placeholder="เช่น 2570-01"></label></div><div id="xp"></div>`;
-    $('#xf').onchange=readX;return}
+    <div class="row"><input type="file" id="xf" accept=".xlsx,.xls" class="grow"></div><div class="row"><label>คลัง <input id="xwh" value="CPN1" size="6"></label><label>ชื่อรอบ <input id="xr" size="10" placeholder="เช่น 2570-01"></label></div><div id="xp"></div>
+    <h3>นำเข้าผลเช็ค CRM จากไฟล์ Excel</h3><p class="help">ใช้เมื่อมีไฟล์ผลเช็คที่ทำไว้แล้ว (ไฟล์ "เช็คของ_CPN1_…" ชีต "ทั้งหมด") จะเขียน STRF / WO / SO / Description / ผล ลงรอบปัจจุบัน ไม่ต้องเช็ค CRM ใหม่</p>
+    <div class="row"><input type="file" id="rf" accept=".xlsx" class="grow"></div><div id="rp"></div>`;
+    $('#xf').onchange=readX;$('#rf').onchange=readR;return}
   if(tab==='settings'){const bm=`javascript:(()=>{const s=document.createElement('script');s.src='${location.origin+location.pathname.replace(/[^/]*$/,'')}enrich.js?'+Date.now();document.body.appendChild(s)})()`;
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>
     <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
@@ -180,6 +182,16 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
   v.innerHTML='<div class="empty">ส่วนตัดของและรับของเข้าจะเพิ่มหลังจากคุณสอนขั้นตอน</div>'}
 
 let xItems=null,xFile='';
+async function readR(e){const f=e.target.files[0];if(!f)return;const P=$('#rp');P.innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';
+  try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+  const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets['ทั้งหมด'];if(!ws){P.innerHTML='<div class="note">ไม่เจอชีต "ทั้งหมด" ในไฟล์นี้</div>';return}
+  const rows=XLSX.utils.sheet_to_json(ws,{raw:false,defval:''});
+  const M={sn:'Serial',crm_wh:'คลังล่าสุดในเว็บ',strf:'เลข STRF',strf_date:'วันที่สร้าง STRF',from:'From',wo:'Work Order (WO)',so:'Service Order (SO)',desc:'Description',res:'ผล',why:'หมายเหตุ'};
+  if(!rows.length||!(M.sn in rows[0])||!(M.res in rows[0])){P.innerHTML='<div class="note">หัวคอลัมน์ไม่ตรงกับไฟล์ผลเช็ค</div>';return}
+  const items=rows.filter(r=>String(r[M.sn]).trim()).map(r=>{const o={};for(const x in M)o[x]=String(r[M[x]]??'').trim();o.desc=o.desc.slice(0,500);return o});
+  let n=0;for(let i=0;i<items.length;i+=50){P.innerHTML=`<div class="note">กำลังเขียนลงชีต ${i}/${items.length}…</div>`;const j=await api({action:'enrich',items:items.slice(i,i+50)});n+=j.updated||0}
+  P.innerHTML=`<div class="card"><b>เขียนผล CRM แล้ว ${n} จาก ${items.length} รายการ</b>${n<items.length?'<div class="note">ที่เหลือไม่อยู่ในรอบปัจจุบัน</div>':''}</div>`;load()}
+  catch(err){P.innerHTML='<div class="note">ไม่สำเร็จ: '+esc(String(err))+'</div>'}}
 async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#xp').innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';
   if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
   const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets['ZASS'];if(!ws){$('#xp').innerHTML='<div class="note">ไม่เจอชีต ZASS ในไฟล์นี้</div>';return}
