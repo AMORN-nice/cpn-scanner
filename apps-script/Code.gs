@@ -58,6 +58,7 @@ function doPost(e) {
   if (/^crm_|^ret_/.test(b.action || '')) {
     try {
       if (b.action === 'crm_test') return out_(crmTest_());
+      if (b.action === 'crm_peek') { const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'ret_run') return out_(retRun_(b.id));
       if (b.action === 'ret_sync') return out_(retSync_());
       if (b.action === 'inst_run') return out_(instRun_(b.id));
@@ -199,7 +200,7 @@ function rawReq_(path, opt) {
   opt = opt || {};
   const j = jar_(); let url = /^https?:/.test(path) ? path : crmBase_() + path, method = opt.method || 'get', payload = opt.payload, resp;
   for (let hop = 0; hop < 6; hop++) {
-    const o = { method: method, followRedirects: false, muteHttpExceptions: true, headers: { Cookie: cookieHeader_(j) } };
+    const o = { method: method, followRedirects: false, muteHttpExceptions: true, headers: { Cookie: cookieHeader_(j), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } };
     if (payload != null) { o.payload = payload; o.contentType = 'application/x-www-form-urlencoded; charset=UTF-8'; }
     resp = UrlFetchApp.fetch(url, o);
     takeCookies_(j, resp);
@@ -228,6 +229,8 @@ function crm_(path, opt) {
   return r.body;
 }
 const crmJson_ = path => JSON.parse(crm_(path));
+/* the form page script puts the next STRF number into Name: document.getElementById('StockTransfer_name').value = 'STRF-...' */
+function strfPreview_(h) { return (String(h).match(/StockTransfer_name['"]\)\.value\s*=\s*['"](STRF-[^'"]+)['"]/) || [])[1] || ''; }
 function csrf_(h) { return (String(h).match(/value="([^"]+)"\s+name="YII_CSRF_TOKEN"/) || String(h).match(/name="YII_CSRF_TOKEN"\s+value="([^"]+)"/) || [])[1]; }
 function form_(pairs) { return pairs.map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1] == null ? '' : String(p[1]))).join('&'); }
 
@@ -321,7 +324,8 @@ function strfCreate_(o) {
     : CRM_A + '/stockTransfers/default/create';
   const h = crm_(path);
   const tok = csrf_(h); if (!tok) throw new Error('เปิดฟอร์ม STRF ไม่ได้');
-  const name = (h.match(/getElementById\('StockTransfer_name'\)\.value = '([^']+)'/) || [])[1]; if (!name) throw new Error('อ่านเลขใบ STRF ที่ระบบเตรียมไว้ไม่ได้');
+  const name = strfPreview_(h) || strfPreview_(crm_(CRM_A + '/stockTransfers/default/create'));
+  if (!name) { const i = h.indexOf('StockTransfer_name'); throw new Error('อ่านเลขใบ STRF ที่ระบบเตรียมไว้ไม่ได้ (หน้า ' + h.length + ' ตัวอักษร: ' + txt_(i >= 0 ? h.slice(i, i + 200) : h.slice(0, 200)).slice(0, 150) + ')'); }
   const W = o.woId ? crmJson_(CRM_A + '/workorders/default/GetWorkorderDataToAutoComplete?id=' + o.woId) : {};
   const S = W.workorder_serviceorder_id ? crmJson_(CRM_A + '/serviceOrders/default/GetServiceOrderDataToAutoComplete?id=' + W.workorder_serviceorder_id) : {};
   let apv = o.apv;
