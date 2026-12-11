@@ -19,6 +19,7 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const get = async u => new DOMParser().parseFromString(await (await fetch(u, { credentials: 'include' })).text(), 'text/html');
   const k = s => String(s).trim().toLowerCase();
+  const has = (list, sn) => list.some(x => k(x) === k(sn) || k(x).replace(/^0+/, '') === k(sn).replace(/^0+/, ''));
 
   let cfg = {};
   try { cfg = JSON.parse(localStorage.getItem('cpnApp') || '{}'); } catch (_) {}
@@ -76,8 +77,17 @@
   const strfPage = async id => {
     const d = await get(`${A}/stockTransfers/default/details?id=${id}`);
     const cell = n => { const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === n); return th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : ''; };
-    const box = [...d.querySelectorAll('table')].find(t => /Supplied/.test(t.innerText) && /Serial/.test(t.innerText));
-    const sns = box ? [...box.querySelectorAll('tbody tr')].map(r => { const c = r.querySelectorAll('td'); return c.length > 5 ? c[5].textContent.trim() : ''; }).filter(Boolean) : [];
+    /* the Stock Transfer Items box shows 10 rows a page: read every page, or items past 10 look "not in the STRF" */
+    const itemSns = doc => { const box = [...doc.querySelectorAll('table')].find(t => /Supplied/.test(t.textContent) && /Serial/.test(t.textContent));
+      return box ? [...box.querySelectorAll('tbody tr')].map(r => { const c = r.querySelectorAll('td'); return c.length > 5 ? c[5].textContent.trim() : ''; }).filter(Boolean) : []; };
+    const sns = itemSns(d);
+    const pg = [...d.querySelectorAll('a[href*="StockTransferItem_page="]')].map(a => a.getAttribute('href'));
+    const last = Math.max(1, ...pg.map(h => +(h.match(/StockTransferItem_page=(\d+)/) || [])[1] || 1));
+    const tpl = pg[0];
+    for (let n = 2; tpl && n <= last + 1; n++) {
+      const more = itemSns(await get(tpl.replace(/StockTransferItem_page=\d+/, 'StockTransferItem_page=' + n)));
+      const fresh = more.filter(x => !sns.includes(x)); if (!fresh.length) break; sns.push(...fresh);
+    }
     const by = (d.body.textContent.replace(/\u00a0/g, ' ').match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
     return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), to: cell('To Location'), wo: cell('Workorder'), site: cell('Site'), by: by.trim(), sns };
   };
@@ -257,7 +267,7 @@
           const sn = items[n].sn;
           T(`${tag} · ${strf.name} · ใส่ของ ${n + 1}/${items.length} · ${sn}`);
           try {
-            if (P.sns.includes(sn)) { ok.push(sn); continue; }
+            if (has(P.sns, sn)) { ok.push(sn); continue; }
             await open(`${A}/stockTransferItems/default/createFromRelation?relationAttributeName=stockTransfer&relationModelId=${strf.id}&relationModuleId=stockTransfers&redirectUrl=${encodeURIComponent(`${A}/stockTransfers/default/details?id=${strf.id}`)}`);
             const $f = await until(() => fw().jQuery && fd().querySelector('#StockTransferItem_warehouseManagement_SelectLink') && fw().jQuery);
             if (!$f) throw 'เปิดฟอร์มใส่ของไม่ขึ้น';
@@ -287,7 +297,7 @@
         }
         /* 4. verify on CRM and write back */
         P = await strfPage(strf.id);
-        const really = ok.filter(sn => P.sns.includes(sn)), missing = ok.filter(sn => !P.sns.includes(sn));
+        const really = ok.filter(sn => has(P.sns, sn)), missing = ok.filter(sn => !has(P.sns, sn));
         for (const sn of missing) L(`  ✗ ${sn}: บันทึกแล้วแต่ไม่ขึ้นในใบ`);
         await log(really.flatMap(sn => [E(sn, 'cut'), E(sn, 'cutstrf', strf.name), E(sn, 'strfid', strf.id), isWo ? E(sn, 'cutwo', wo) : null, E(sn, 'strfst', P.status), E(sn, 'cutreq', '')].filter(Boolean)));
         summary.push(`${wo} → ${strf.name}: ใส่ของแล้ว ${really.length}/${items.length}` + (bad.length + missing.length ? ` · ไม่สำเร็จ ${bad.length + missing.length} (ยังค้างคำสั่งตัดไว้)` : ''));
