@@ -72,6 +72,8 @@ const cur=i=>{const s=st(i);return s.round===S.round?s.st||'none':'none'};
 const old=i=>{const s=st(i);return s.round&&s.round!==S.round&&s.st?s:null};
 const job=i=>[i.wo&&'WO '+i.wo,i.so&&'SO '+i.so].filter(Boolean).join(' / ');
 const missing=i=>st(i).st==='missing';
+/* "นำออก" hides an item from ตัดตามงาน only (old stock still in the warehouse); it comes back when its status changes */
+const hsig=i=>'h:'+(st(i).st||'')+'|'+(st(i).cut?1:0),hid=i=>!!st(i).hide&&st(i).hide===hsig(i);
 const needCut=i=>missing(i)&&i.res==='ติดตั้ง'&&!st(i).cut&&!st(i).nojob;
 const isLost=i=>missing(i)&&!st(i).cut&&(i.res!=='ติดตั้ง'||st(i).nojob);
 
@@ -84,7 +86,7 @@ function zfix(){for(const i of S.items){const f=k(i.sn),z=f.replace(/^0+/,'');if
 function apply(e){if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
   if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
   const s={...(S.status[k(e.sn)]||{})};
-  if(['dest','cutwo','cutstrf','apv','cutreq','strfst','strfid'].includes(e.action)){if(e.note)s[e.action]=e.note;else delete s[e.action];S.status[k(e.sn)]=s;return}
+  if(['dest','cutwo','cutstrf','apv','cutreq','strfst','strfid','hide'].includes(e.action)){if(e.note)s[e.action]=e.note;else delete s[e.action];S.status[k(e.sn)]=s;return}
   if(e.action==='found'){s.st='found';delete s.cut;delete s.nojob}else if(e.action==='missing')s.st='missing';else if(e.action==='clear'){delete s.st;delete s.cut;delete s.nojob}
   else if(e.action==='cut')s.cut=1;else if(e.action==='uncut')delete s.cut;else if(e.action==='nojob')s.nojob=1;else if(e.action==='unnojob')delete s.nojob;
   s.round=S.round;s.time=e.time;s.by=e.by;S.status[k(e.sn)]=s}
@@ -140,12 +142,14 @@ function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-l
 
 /* ---------- views ---------- */
 function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
-  for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut)n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i))c++;if(isLost(i))l++}
+  for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut)n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i)&&!hid(i))c++;if(isLost(i))l++}
   $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b])=>`<div class="t"><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
 function pill(i){const s=st(i);if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button>`;
-  if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>`;
+  if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button><button data-a="hide" data-sn="${sn}">นำออก</button>`;
+  if(mode==='cutx')return`<button data-a="hide" data-sn="${sn}">นำออก</button>`;
+  if(mode==='hid')return`<button data-a="unhide" data-sn="${sn}">นำกลับ</button>`;
   if(mode==='lost')return`<button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>${st(i).nojob?`<button data-a="unnojob" data-sn="${sn}">ส่งกลับไปตัด</button>`:''}`;
   if(mode==='done')return`<button data-a="uncut" data-sn="${sn}">ยกเลิกตัด</button>`;return''}
 const table=(l,mode)=>l.length?`<table class="stack"><thead><tr><th>Serial</th><th>ชื่อ</th><th>สถานะ</th><th>ผลจาก CRM</th><th>STRF / งาน</th><th></th></tr></thead><tbody>${l.map(i=>`<tr><td class="sn">${esc(i.sn)}</td><td>${esc(i.name)}</td><td>${pill(i)}</td><td>${esc(i.res||'ยังไม่เช็ค')}<div class="note">${esc(i.why)}</div></td><td>${esc(i.strf||'-')}<div class="note">${esc(job(i))}</div></td><td><div class="row" style="margin:0">${btns(i,typeof mode==='function'?mode(i):mode)}</div></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ไม่มีรายการ</div>';
@@ -157,7 +161,7 @@ const nodeOf=i=>{const d=String(i.desc||''),m={},pos=[];for(const x of d.matchAl
   const v=Object.keys(m);if(v.length===1)return m[v[0]];if(!v.length)return 'ไม่ระบุปลายทาง';
   const at=d.toUpperCase().indexOf(String(i.sn).toUpperCase());if(at>=0){const p=pos.filter(x=>x[0]<at).pop();if(p)return m[p[1]]}
   return 'หลายปลายทาง: '+v.map(k=>m[k]).join(', ')};
-const rowMode=i=>needCut(i)?'cut':st(i).cut?'done':'';
+const rowMode=i=>hid(i)?'hid':needCut(i)?'cut':st(i).cut?'done':'cutx';
 const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slice(0,7),l:'ปลายทาง Node '+n};
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
   const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim();return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
@@ -211,13 +215,14 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
       return`<details class="sec" data-k="s:${s}"${op('s:'+s)?' open':''}><summary>${t} <span>${a.length} ชิ้น</span></summary>${Object.entries(g).map(([n,b])=>{const kk='g:'+s+'|'+n;return`<details class="gd" data-k="${esc(kk)}"${op(kk)?' open':''}><summary class="grp"><b>${esc(n)}</b><span>${b.length} ชิ้น</span></summary>${table(b,'count')}</details>`}).join('')}</details>`}).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
   if(tab==='cut'&&document.activeElement&&document.activeElement.matches&&document.activeElement.matches('#view [data-gwo],#view [data-gdest],#view [data-ivpn]'))return;
-  if(tab==='cut'){const all=filt.c!=='need';const inst=i=>i.res==='ติดตั้ง'&&st(i).st!=='found'&&!st(i).cut;const pool=all?S.items.filter(inst):S.items.filter(needCut),done=S.items.filter(i=>st(i).cut),g={};
+  if(tab==='cut'){const hv=filt.c==='hid',all=filt.c!=='need'&&!hv;const inst=i=>i.res==='ติดตั้ง'&&st(i).st!=='found'&&!st(i).cut;const nh=S.items.filter(i=>inst(i)&&hid(i)).length;
+    const pool=hv?S.items.filter(i=>inst(i)&&hid(i)):all?S.items.filter(i=>inst(i)&&!hid(i)):S.items.filter(i=>needCut(i)&&!hid(i)),done=hv?[]:S.items.filter(i=>st(i).cut),g={};
     const gl={};for(const i of pool){const q=gkey(i);gl[q.k]=gl[q.k]||q.l;(g[q.k]=g[q.k]||[]).push(i)}lists.cut=all?pool:[...pool,...done];
     const rk=kk=>kk[0]==='J'?1:kk[0]==='S'?2:0;const ent=Object.entries(g).sort((x,y)=>rk(x[0])-rk(y[0])||y[1].length-x[1].length);
     const cnt=a=>{let f=0,m=0,n=0,c=0;for(const i of a){if(st(i).cut)c++;else if(st(i).st==='found')f++;else if(missing(i))m++;else n++}return[f&&`พบ ${f}`,m&&`ไม่พบ ${m}`,c&&`ตัดแล้ว ${c}`,n&&`ยังไม่ตรวจ ${n}`].filter(Boolean).join(' · ')};
-    v.innerHTML=`<p class="help">ของที่ CRM บอกว่านำไปติดตั้งแล้ว จัดกลุ่มตามปลายทาง (Node / ลูกค้า VPN) ถ้าระบุได้ ไม่งั้นตาม WO/SO แล้วจึงตามเลข STRF ปุ่ม "ตัดแล้ว" ใช้ได้กับตัวที่ "ไม่พบ"</p><div class="row"><select id="cv"><option value="all">ของติดตั้งที่ยังไม่พบ (${S.items.filter(inst).length})</option><option value="need">เฉพาะที่ต้องตัด (${S.items.filter(needCut).length})</option></select><button data-x="cut">คัดลอกไปวางใน Excel</button></div>`+
-    (ent.length?ent.map(([kk,a],n)=>{const nc=a.filter(needCut);return`<div class="grp"><b>${n+1}. ${esc(gl[kk])}</b><span>${a.length} ชิ้น · ${cnt(a)}</span><small>${rk(kk)===0?esc([...new Set(a.map(i=>job(i)||i.strf))].join(', ')):a[0].strf&&job(a[0])?esc([...new Set(a.map(i=>i.strf))].join(', '))+' · '+esc(a[0].desc):esc(a[0].desc)}</small>${gform(a)}${cutForm(a)}</div>${subs(a)}`}).join(''):'<div class="empty">'+(S.items.some(i=>i.res)?'ยังไม่มีของที่ต้องตัด':'ยังไม่มีผลเช็ค CRM ในรอบนี้ (นำเข้าผลเช็คในแท็บนำเข้าเดือนใหม่)')+'</div>')+(!all&&done.length?`<h3>ตัดแล้ว (${done.length})</h3>${table(done,'done')}`:'');
-    $('#cv').value=all?'all':'need';$('#cv').onchange=e=>{filt.c=e.target.value;render()};return}
+    v.innerHTML=`<p class="help">ของที่ CRM บอกว่านำไปติดตั้งแล้ว จัดกลุ่มตามปลายทาง (Node / ลูกค้า VPN) ถ้าระบุได้ ไม่งั้นตาม WO/SO แล้วจึงตามเลข STRF ปุ่ม "ตัดแล้ว" ใช้ได้กับตัวที่ "ไม่พบ"</p><div class="row"><select id="cv"><option value="all">ของติดตั้งที่ยังไม่พบ (${S.items.filter(inst).length})</option><option value="need">เฉพาะที่ต้องตัด (${S.items.filter(i=>needCut(i)&&!hid(i)).length})</option><option value="hid">ที่นำออกไว้ (${nh})</option></select><button data-x="cut">คัดลอกไปวางใน Excel</button></div>`+
+    (ent.length?ent.map(([kk,a],n)=>{const nc=a.filter(needCut);return`<div class="grp"><b>${n+1}. ${esc(gl[kk])}</b><span>${a.length} ชิ้น · ${cnt(a)}</span><small>${rk(kk)===0?esc([...new Set(a.map(i=>job(i)||i.strf))].join(', ')):a[0].strf&&job(a[0])?esc([...new Set(a.map(i=>i.strf))].join(', '))+' · '+esc(a[0].desc):esc(a[0].desc)}</small>${hv?`<button data-a="unhideg" data-sns="${esc(a.map(i=>i.sn).join('\n'))}">นำกลับทั้งกลุ่ม (${a.length})</button>`:`${gform(a)}${cutForm(a)}<button data-a="hideg" data-sns="${esc(a.map(i=>i.sn).join('\n'))}">นำออกทั้งกลุ่ม</button>`}</div>${subs(a)}`}).join(''):'<div class="empty">'+(S.items.some(i=>i.res)?'ยังไม่มีของที่ต้องตัด':'ยังไม่มีผลเช็ค CRM ในรอบนี้ (นำเข้าผลเช็คในแท็บนำเข้าเดือนใหม่)')+'</div>')+(!all&&done.length?`<h3>ตัดแล้ว (${done.length})</h3>${table(done,'done')}`:'');
+    $('#cv').value=hv?'hid':all?'all':'need';$('#cv').onchange=e=>{filt.c=e.target.value;render()};return}
   if(tab==='apv'){const l=S.items.filter(i=>st(i).cut&&st(i).strfst!=='Approved'),g={};for(const i of l){const kk=st(i).cutstrf||'(ไม่ได้ใส่เลข STRF)';(g[kk]=g[kk]||[]).push(i)}lists.apv=l;
     v.innerHTML=`<p class="help">ใบ STRF ที่เปิดตัดแล้ว รอผู้อนุมัติ กดเลข STRF เพื่อเปิดใบใน CRM แล้ว approve ตามลำดับ ใบจะหายจากหน้านี้เมื่อสถานะใน CRM เป็น Approved (อัปเดตสถานะโดยกดบุ๊กมาร์ก "เช็คสถานะ STRF" ในหน้า CRM ดูในแท็บตั้งค่า)</p><div class="row"><button data-x="apv">คัดลอกไปวางใน Excel</button></div>`+
     (l.length?Object.entries(g).map(([kk,a])=>{const x=st(a[0]);return`<div class="grp"><b>${/^STRF-/.test(kk)?`<a href="${st(a[0]).strfid?'http://203.151.143.173:8080/app/index.php/stockTransfers/default/details?id='+encodeURIComponent(st(a[0]).strfid):CRM+encodeURIComponent(kk)}" target="_blank" rel="noopener">${esc(kk)}</a>`:esc(kk)}</b><span class="pill p-cut">สถานะใน CRM: ${esc(st(a[0]).strfst||'ยังไม่ได้เช็ค')}</span><span>${a.length} ชิ้น · บันทึกโดย ${esc(x.by||'-')} · ${esc((x.time||'').slice(0,10))}</span><small>${esc([x.cutwo&&'WO '+x.cutwo,destOf(a[0])&&'ปลายทาง '+destOf(a[0])].filter(Boolean).join(' · ')||job(a[0])||'')}</small></div>${table(a,'done')}`}).join(''):'<div class="empty">ไม่มีใบที่รอ Approve</div>');return}
@@ -282,6 +287,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
       list.push([sn,'dest',v]);if(wo)list.push([sn,'cutwo',wo]);sum[v]=(sum[v]||0)+1}
     if(!list.length){toast('ยังไม่ได้เลือกปลายทางของชิ้นไหนเลย');return}
     splitOn[raw]=false;for(const sn of sns)delete idest[sn];actMany(list);toast('จัดตามปลายทางแล้ว: '+Object.entries(sum).map(([x,n])=>x+' '+n+' ชิ้น').join(' · '));return}
+  if(a==='hide'||a==='unhide'){const it=S.items.find(i=>i.sn===sn);if(it)act(it.sn,'hide',a==='hide'?hsig(it):'');toast(a==='hide'?'นำออกจากหน้าตัดตามงานแล้ว (ยังอยู่ในตรวจนับ)':'นำกลับแล้ว');return}
+  if(a==='hideg'||a==='unhideg'){const l=b.dataset.sns.split('\n').map(x=>S.items.find(i=>i.sn===x)).filter(Boolean);actMany(l.map(i=>[i.sn,'hide',a==='hideg'?hsig(i):'']));toast((a==='hideg'?'นำออกแล้ว ':'นำกลับแล้ว ')+l.length+' ชิ้น');return}
   if(a==='uncutreq'){actMany(b.dataset.sns.split('\n').map(s=>[s,'cutreq','']));toast('ยกเลิกคำสั่งตัดแล้ว');return}
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
