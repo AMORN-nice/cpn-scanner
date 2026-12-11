@@ -1,6 +1,7 @@
 /* Runs inside the ZurmoCRM tab (bookmarklet, or injected by Claude). WRITES to CRM.
    For every item the app queued with "ตัดของเลย" (action cutreq), grouped by WO:
-   1. open a Stock Transfer from the WO (same form as clicking Create in the WO's Stock Transfers box)
+   1. open a Stock Transfer from the WO (same form as clicking Create in the WO's Stock Transfers box),
+      or, with no WO, from Stock Transfers > Create to the destination node (Site), Description "ติดตั้ง <items> ที่ <site>"
       customer job (WO has SO)  -> To ASSET@Customer, keep the form's own autofill
       node job (WO has no SO)   -> To ASSET@ITEL_Site + Site found from the WO's Customer text
    2. Save, then Approve once (Initial -> Pending Checks)
@@ -81,7 +82,8 @@
   const findSite = async customer => {
     const m = customer.match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
     const list = await (await fetch(`${A}/sites/default/autoComplete?term=${encodeURIComponent(m[0])}`, { credentials: 'include' })).json();
-    const hit = list.filter(s => s.id && customer.includes(String(s.value).trim()));
+    let hit = list.filter(s => s.id && customer.includes(String(s.value).trim()));
+    if (!hit.length) { const c = list.filter(s => s.id && String(s.value).trim().startsWith(m[0])); if (c.length === 1) hit = c; }
     hit.sort((a, b) => String(b.value).trim().length - String(a.value).trim().length);
     if (!hit.length || (hit[1] && String(hit[1].value).trim().length === String(hit[0].value).trim().length)) return null;
     return [hit[0].id, String(hit[0].value).trim()];
@@ -112,22 +114,25 @@
     const real = {}; for (const i of S.items || []) { real[k(i.sn)] = i.sn; real[k(i.sn).replace(/^0+/, '')] = real[k(i.sn).replace(/^0+/, '')] || i.sn; }
     const stat = {};
     for (const [key, s] of Object.entries(S.status || {})) { const sn = real[key] || key; stat[sn] = { ...(stat[sn] || {}), ...s }; }
-    const groups = {}, noWo = [];
+    const groups = {}, noWo = [], nameOf = {};
+    for (const i of S.items || []) nameOf[i.sn] = i.name;
     for (const [sn, s] of Object.entries(stat)) {
       if (!s.cutreq || s.cut) continue;
-      let wo = s.cutwo || ''; try { wo = JSON.parse(s.cutreq).wo || wo; } catch (_) {}
-      wo = String(wo).trim().toUpperCase();
-      if (!/^WO\d{4}-\d+$/.test(wo)) { noWo.push(sn); continue; }
-      (groups[wo] = groups[wo] || []).push({ sn, s });
+      let wo = s.cutwo || '', dest = s.dest || ''; try { const r = JSON.parse(s.cutreq); wo = r.wo || wo; dest = r.dest || dest; } catch (_) {}
+      wo = String(wo).trim().toUpperCase(); dest = String(dest).trim();
+      /* no WO: open the STRF from the Stock Transfer menu to the destination node (needs a node code like CPN-SWE) */
+      const key = /^WO\d{4}-\d+$/.test(wo) ? wo : /[A-Z]{3}-[A-Z0-9]{2,4}/.test(dest) ? 'ปลายทาง ' + dest : '';
+      if (!key) { noWo.push(sn); continue; }
+      (groups[key] = groups[key] || []).push({ sn, s, dest });
     }
     const wos = Object.keys(groups);
     if (!wos.length) {
-      $('#cc-body').innerHTML = (noWo.length ? `<p>มี ${noWo.length} ชิ้นที่ไม่มี WO (ยังไม่รองรับ): ${esc(noWo.join(', '))}</p>` : '') + '<p>ไม่มีคำสั่งตัดที่รออยู่</p>' + btn('ปิด', '#555');
+      $('#cc-body').innerHTML = (noWo.length ? `<p>มี ${noWo.length} ชิ้นที่ไม่มี WO และปลายทางไม่ใช่ Node (ยังไม่รองรับ): ${esc(noWo.join(', '))}</p>` : '') + '<p>ไม่มีคำสั่งตัดที่รออยู่</p>' + btn('ปิด', '#555');
       T(''); await ask(); close(); return;
     }
     $('#cc-body').innerHTML = '<p>จะเปิด STRF ใน CRM ตามรายการนี้ (จาก CPN1-คลังชุมพร)</p>' +
       wos.map(wo => { const a = groups[wo], old = a.find(x => x.s.cutstrf); return `<div style="margin:6px 0;padding:6px;border:1px solid #ddd;border-radius:6px"><b>${esc(wo)}</b> · ${a.length} ชิ้น${old ? ` · ใช้ใบเดิม ${esc(old.s.cutstrf)}` : ''}<br><small>${esc(a.map(x => x.sn).join(', '))}</small></div>`; }).join('') +
-      (noWo.length ? `<p style="color:#a00">ข้าม ${noWo.length} ชิ้นที่ไม่มี WO: ${esc(noWo.join(', '))}</p>` : '') +
+      (noWo.length ? `<p style="color:#a00">ข้าม ${noWo.length} ชิ้นที่ไม่มี WO และปลายทางไม่ใช่ Node: ${esc(noWo.join(', '))}</p>` : '') +
       btn('เริ่มตัด', '#c0392b') + btn('ยกเลิก', '#555');
     T(`${wos.length} ใบ · ${wos.reduce((n, wo) => n + groups[wo].length, 0)} ชิ้น`);
     if (await ask() !== 'เริ่มตัด') { close(); return; }
@@ -139,12 +144,35 @@
     const summary = [];
     for (let g = 0; g < wos.length; g++) {
       const wo = wos[g], items = groups[wo], tag = `ใบ ${g + 1}/${wos.length} · ${wo}`;
+      const isWo = /^WO/.test(wo), dest = items[0].dest;
       try {
-        const W = await woPage(wo);
+        const W = isWo ? await woPage(wo) : null;
         /* 1-2. STRF: reuse one this script already opened for these items, else create */
         let strf = null;
         const old = items.map(x => x.s).find(s => s.cutstrf && s.strfid);
         if (old) { strf = { name: old.cutstrf, id: old.strfid }; L(`${wo}: ใช้ใบเดิม ${strf.name}`); }
+        else if (!isWo) {
+          T(tag + ' · เปิดใบ STRF (ไม่มี WO)');
+          const site = await findSite(dest);
+          if (!site) throw `หา Site ของ Node ไม่เจอ หรือเจอหลายที่ จาก "${dest}" (ไม่เดา)`;
+          await open(`${A}/stockTransfers/default/create`);
+          await w(2500);
+          const q = n => fd().querySelector(`[name="${n}"]`);
+          if (!q('StockTransfer[name]')) throw 'ฟอร์ม STRF ไม่ขึ้น';
+          q('StockTransfer[sapStockTransferType][value]').value = SAP;
+          setPick('requestor', ID.requestor); setPick('fromWarehouse', ID.from); setPick('toWarehouse', ID.toSite); setPick('site', site);
+          setPick('checkedBy', ID.checked); setPick('confirmedBy', ID.confirmed); setPick('verifiedBy', ID.verified); setPick('approvedBy', ID.approved);
+          q('StockTransfer[description]').value = 'ติดตั้ง ' + [...new Set(items.map(x => nameOf[x.sn]).filter(Boolean))].join(', ') + ' ที่ ' + site[1];
+          clickSave();
+          await nav(h => /stockTransfers\/default\/details\?id=\d+/.test(h) || formErrors(), 60000).catch(() => {});
+          const h = fw().location.href;
+          if (!/stockTransfers\/default\/details\?id=\d+/.test(h)) throw 'บันทึกใบ STRF ไม่ผ่าน: ' + (formErrors() || 'ไม่ทราบสาเหตุ');
+          const id = h.match(/id=(\d+)/)[1], P0 = await strfPage(id);
+          if (!/^STRF-/.test(P0.name)) throw 'อ่านเลขใบ STRF ใหม่ไม่ได้';
+          strf = { name: P0.name, id };
+          await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id)]));
+          L(`${dest}: เปิดใบ ${strf.name} (ไม่มี WO, Site ${site[1]})`);
+        }
         else {
           T(tag + ' · เปิดใบ STRF');
           await open(`${A}/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=${W.id}&relationModuleId=workorders&redirectUrl=${encodeURIComponent(`${A}/workorders/default/details?id=${W.id}`)}`);
@@ -219,7 +247,7 @@
         P = await strfPage(strf.id);
         const really = ok.filter(sn => P.sns.includes(sn)), missing = ok.filter(sn => !P.sns.includes(sn));
         for (const sn of missing) L(`  ✗ ${sn}: บันทึกแล้วแต่ไม่ขึ้นในใบ`);
-        await log(really.flatMap(sn => [E(sn, 'cut'), E(sn, 'cutstrf', strf.name), E(sn, 'strfid', strf.id), E(sn, 'cutwo', wo), E(sn, 'strfst', P.status), E(sn, 'cutreq', '')]));
+        await log(really.flatMap(sn => [E(sn, 'cut'), E(sn, 'cutstrf', strf.name), E(sn, 'strfid', strf.id), isWo ? E(sn, 'cutwo', wo) : null, E(sn, 'strfst', P.status), E(sn, 'cutreq', '')].filter(Boolean)));
         summary.push(`${wo} → ${strf.name}: ใส่ของแล้ว ${really.length}/${items.length}` + (bad.length + missing.length ? ` · ไม่สำเร็จ ${bad.length + missing.length} (ยังค้างคำสั่งตัดไว้)` : ''));
         L('✓ ' + summary[summary.length - 1]);
       } catch (e) {
