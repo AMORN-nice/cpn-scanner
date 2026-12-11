@@ -152,7 +152,7 @@ const rowMode=i=>needCut(i)?'cut':st(i).cut?'done':'';
 const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slice(0,7),l:'ปลายทาง Node '+n};
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
   const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim().slice(0,60);return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
-const autoDest=i=>{const d=dest(i);return d?d.l.replace(/^ปลายทาง(Node |ลูกค้า )/,''):''};
+const autoDest=i=>{const d=dest(i);return d?d.l.replace(/^ปลายทาง\s*(Node\s+|ลูกค้า\s*)/,''):''};
 const destOf=i=>st(i).dest||autoDest(i);
 const gkey=i=>{const m=st(i).dest;if(m){const c=(m.match(/^([A-Z]{3}-[A-Z]{3}|VPN\d+)/i)||[])[1];return{k:c?c.toUpperCase():'M'+m.trim().toLowerCase(),l:'ปลายทาง '+m}}const d=dest(i);return d?d:job(i)?{k:'J'+job(i),l:job(i)}:{k:'S'+(i.strf||''),l:i.strf||'ไม่มี STRF'}};
 function subs(a){const g={};for(const i of a){const kk=job(i)||i.strf||'ไม่มี STRF';(g[kk]=g[kk]||[]).push(i)}const e=Object.entries(g);if(e.length<2)return table(a,rowMode);
