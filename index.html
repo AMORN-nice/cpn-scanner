@@ -155,6 +155,7 @@ const rowMode=i=>needCut(i)?'cut':st(i).cut?'done':'';
 const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slice(0,7),l:'ปลายทาง Node '+n};
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
   const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim().slice(0,60);return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
+const CRMHOME='http://203.151.143.173:8080/app/index.php';
 const autoDest=i=>{const d=dest(i);return d?d.l.replace(/^ปลายทาง\s*(Node\s+|ลูกค้า\s*)/,''):''};
 const destOf=i=>st(i).dest||autoDest(i);
 const gkey=i=>{const m=st(i).dest;if(m){const c=(m.match(/^([A-Z]{3}-[A-Z]{3}|VPN\d+)/i)||[])[1];return{k:c?c.toUpperCase():'M'+m.trim().toLowerCase(),l:'ปลายทาง '+m}}const d=dest(i);return d?d:job(i)?{k:'J'+job(i),l:job(i)}:{k:'S'+(i.strf||''),l:i.strf||'ไม่มี STRF'}};
@@ -162,7 +163,7 @@ function subs(a){const g={};for(const i of a){const kk=job(i)||i.strf||'ไม�
   return e.sort((x,y)=>y[1].length-x[1].length).map(([n,l])=>`<div class="sub"><b>${esc(n)}</b> <span class="note">${l.length} ชิ้น${job(l[0])?' · STRF '+esc([...new Set(l.map(i=>i.strf))].join(', ')):''}</span></div>${table(l,rowMode)}`).join('')}
 const same=(a,f)=>{const v=[...new Set(a.map(f))];return v.length===1?v[0]:''};
 const CRM='http://203.151.143.173:8080/app/index.php/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=';
-function cutForm(a){const q=a.filter(i=>st(i).cutreq),sns=esc(a.map(i=>i.sn).join('\n'));return q.length===a.length?`<span class="pill" style="flex:1 1 100%">รอระบบตัด (${q.length} ชิ้น) · ส่งคำสั่งโดย ${esc(st(q[0]).by||'-')}</span><button data-a="uncutreq" data-sns="${sns}">ยกเลิกคำสั่งตัด</button>`:`<button class="cutb" data-a="cutreq" data-sns="${sns}">ตัดของเลย (${a.length})</button>`}
+function cutForm(a){const q=a.filter(i=>st(i).cutreq),sns=esc(a.map(i=>i.sn).join('\n'));return q.length===a.length?`<span class="pill" style="flex:1 1 100%">รอระบบตัด (${q.length} ชิ้น) · ส่งคำสั่งโดย ${esc(st(q[0]).by||'-')} · เปิด CRM แล้วกดบุ๊กมาร์ก "ตัดของใน CRM"</span><a href="${CRMHOME}" target="_blank" rel="noopener" style="padding:8px 12px;border:1px solid #c0392b;color:#c0392b;border-radius:8px;text-decoration:none">เปิด CRM</a><button data-a="uncutreq" data-sns="${sns}">ยกเลิกคำสั่งตัด</button>`:`<button class="cutb" data-a="cutreq" data-sns="${sns}">ตัดของเลย (${a.length})</button>`}
 function gform(a){const sns=esc(a.map(i=>i.sn).join('\n'));const wo=same(a,i=>st(i).cutwo||'')||same(a,i=>i.wo||''),ds=same(a,i=>st(i).dest||'')||a.map(autoDest).find(Boolean)||'';
   const setWo=same(a,i=>st(i).cutwo||''),setDs=same(a,i=>st(i).dest||'');
   return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`}
@@ -241,7 +242,7 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
-    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว`);return}
+    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));window.open(CRMHOME,'_blank');toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว · ในหน้า CRM ที่เปิดขึ้น กดบุ๊กมาร์ก "ตัดของใน CRM"`);return}
   if(a==='uncutreq'){actMany(b.dataset.sns.split('\n').map(s=>[s,'cutreq','']));toast('ยกเลิกคำสั่งตัดแล้ว');return}
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
