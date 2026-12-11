@@ -157,9 +157,11 @@
       let wo = s.cutwo || '', dest = s.dest || ''; try { const r = JSON.parse(s.cutreq); wo = r.wo || wo; dest = r.dest || dest; } catch (_) {}
       wo = String(wo).trim().toUpperCase(); dest = String(dest).trim();
       /* no WO: open the STRF from the Stock Transfer menu to the destination node (needs a node code like CPN-SWE) */
-      const key = /^WO\d{4}-\d+$/.test(wo) ? wo : /[A-Z]{3}-[A-Z0-9]{2,4}/.test(dest) ? 'ปลายทาง ' + dest : '';
+      /* one STRF per WO + destination: one WO can send items to several nodes, each needs its own STRF/Site */
+      const isW = /^WO\d{4}-\d+$/.test(wo);
+      const key = isW ? (dest ? wo + ' → ' + dest : wo) : /[A-Z]{3}-[A-Z0-9]{2,4}/.test(dest) ? 'ปลายทาง ' + dest : '';
       if (!key) { noWo.push(sn); continue; }
-      (groups[key] = groups[key] || []).push({ sn, s, dest });
+      (groups[key] = groups[key] || []).push({ sn, s, dest, wo: isW ? wo : '' });
     }
     const wos = Object.keys(groups);
     if (!wos.length) {
@@ -179,8 +181,8 @@
     const step = () => bar(++done / total);
     const summary = [];
     for (let g = 0; g < wos.length; g++) {
-      const wo = wos[g], items = groups[wo], tag = `ใบ ${g + 1}/${wos.length} · ${wo}`;
-      const isWo = /^WO/.test(wo), dest = items[0].dest;
+      const items = groups[wos[g]], tag = `ใบ ${g + 1}/${wos.length} · ${wos[g]}`;
+      const isWo = !!items[0].wo, wo = isWo ? items[0].wo : wos[g], dest = items[0].dest;
       try {
         const W = isWo ? await woPage(wo) : null;
         /* 1-2. STRF: reuse one this script already opened for these items, else create */
@@ -201,9 +203,11 @@
         const fits = P => P.to === TO[1] && (isWo ? P.wo === wo : !P.wo) && (kind !== 'node' || P.site === site[1]);
         if (old) {
           strf = { name: old.cutstrf, id: old.strfid };
-          if (!fits(await strfPage(strf.id))) throw `ใบเดิม ${strf.name} ปลายทางไม่ตรง (ต้องเป็น ${TO[1]}${site ? ' / ' + site[1] : ''}) หยุดไว้`;
-          L(`${wo}: ใช้ใบเดิม ${strf.name}`);
+          /* a saved STRF for another destination is not reused: look for / open the right one below */
+          if (fits(await strfPage(strf.id))) L(`${wo}: ใช้ใบเดิม ${strf.name}`);
+          else { L(`${wo}: ใบ ${strf.name} ปลายทางไม่ตรง (ต้องเป็น ${TO[1]}${site ? ' / ' + site[1] : ''}) ไม่ใช้ใบนี้`); strf = null; }
         }
+        if (strf) {}
         else if ((T(tag + ' · หาใบเดิมที่เปิดไว้'), strf = await findOpen(fits))) {
           await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id)]));
           L(`${wo}: ใช้ใบเดิมที่เปิดไว้ ${strf.name}`);
