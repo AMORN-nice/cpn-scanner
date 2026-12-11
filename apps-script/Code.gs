@@ -426,3 +426,8 @@ function retSync_() {
   });
   return { ok: true, log: log.length ? log : ['ไม่มีใบที่ต้องเช็ค'] };
 }
+
+/* run once from the editor to grant "connect to an external service" (needs oauthScopes in appsscript.json) */
+function authorizeCrm() {
+  Logger.log(UrlFetchApp.fetch(crmBase_() + CRM_A + '/zurmo/default/login').getResponseCode());
+}
