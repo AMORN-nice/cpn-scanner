@@ -102,11 +102,11 @@ function state_() {
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
     if (l.action === 'delextra') { delete extras[k]; return; }
     const s = st[k] || {};
-    if (['dest', 'cutwo', 'cutstrf', 'apv', 'cutreq', 'strfst', 'strfid', 'hide'].includes(l.action)) { if (l.note) s[l.action] = l.note; else delete s[l.action]; st[k] = s; return; }
+    if (['dest', 'cutwo', 'cutstrf', 'apv', 'cutreq', 'strfst', 'strfid', 'hide', 'fixed'].includes(l.action)) { if (l.note) s[l.action] = l.note; else delete s[l.action]; st[k] = s; return; }
     if (l.action === 'found') { s.st = 'found'; delete s.cut; delete s.nojob; }
     else if (l.action === 'missing') s.st = 'missing';
     else if (l.action === 'clear') { delete s.st; delete s.cut; delete s.nojob; }
-    else if (l.action === 'cut') s.cut = 1;
+    else if (l.action === 'cut') { s.cut = 1; delete s.fixed; }
     else if (l.action === 'uncut') delete s.cut;
     else if (l.action === 'nojob') s.nojob = 1;
     else if (l.action === 'unnojob') delete s.nojob;

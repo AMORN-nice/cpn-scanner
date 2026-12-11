@@ -81,7 +81,7 @@ const st=i=>S.status[k(i.sn)]||{};
 const cur=i=>{const s=st(i);return s.round===S.round?s.st||'none':'none'};
 const old=i=>{const s=st(i);return s.round&&s.round!==S.round&&s.st?s:null};
 const job=i=>[i.wo&&'WO '+i.wo,i.so&&'SO '+i.so].filter(Boolean).join(' / ');
-const missing=i=>st(i).st==='missing';
+const missing=i=>st(i).st==='missing'&&!st(i).fixed;const fixed=i=>!!st(i).fixed;
 /* "นำออก" hides an item from ตัดตามงาน only (old stock still in the warehouse); it comes back when its status changes */
 const hsig=i=>'h:'+(st(i).st||'')+'|'+(st(i).cut?1:0),hid=i=>!!st(i).hide&&st(i).hide===hsig(i);
 const needCut=i=>missing(i)&&i.res==='ติดตั้ง'&&!st(i).cut&&!st(i).nojob;
@@ -98,9 +98,9 @@ function apply(e){if(e.action==='inst'){S.inst=(S.inst||[]).filter(x=>x.id!==e.s
   if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
   if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
   const s={...(S.status[k(e.sn)]||{})};
-  if(['dest','cutwo','cutstrf','apv','cutreq','strfst','strfid','hide'].includes(e.action)){if(e.note)s[e.action]=e.note;else delete s[e.action];S.status[k(e.sn)]=s;return}
+  if(['dest','cutwo','cutstrf','apv','cutreq','strfst','strfid','hide','fixed'].includes(e.action)){if(e.note)s[e.action]=e.note;else delete s[e.action];S.status[k(e.sn)]=s;return}
   if(e.action==='found'){s.st='found';delete s.cut;delete s.nojob}else if(e.action==='missing')s.st='missing';else if(e.action==='clear'){delete s.st;delete s.cut;delete s.nojob}
-  else if(e.action==='cut')s.cut=1;else if(e.action==='uncut')delete s.cut;else if(e.action==='nojob')s.nojob=1;else if(e.action==='unnojob')delete s.nojob;
+  else if(e.action==='cut'){s.cut=1;delete s.fixed}else if(e.action==='uncut')delete s.cut;else if(e.action==='nojob')s.nojob=1;else if(e.action==='unnojob')delete s.nojob;
   s.round=S.round;s.time=e.time;s.by=e.by;S.status[k(e.sn)]=s}
 function actMany(list){const t=new Date().toISOString();for(const [sn,action,note] of list){const e={sn,action,by:cfg.name||'',time:t};if(note!=null)e.note=note;queue.push(e);apply(e)}LS.set('queue',queue);render();flush()}
 function act(sn,action,note){const e={sn,action,by:cfg.name||'',time:new Date().toISOString()};if(note!=null)e.note=note;queue.push(e);LS.set('queue',queue);apply(e);render();flush()}
@@ -155,11 +155,11 @@ function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-l
 
 /* ---------- views ---------- */
 function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
-  for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut)n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i)&&!hid(i))c++;if(isLost(i))l++}
+  for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut||fixed(i))n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i)&&!hid(i))c++;if(isLost(i))l++}
   $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b],i)=>`<div class="t"><span class="ic ${['','g','r','','o','r'][i]}">${SV(IC[['box','ok','no','clock','cut','q'][i]])}</span><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
-function pill(i){const s=st(i);if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
+function pill(i){const s=st(i);if(s.fixed)return'<span class="pill p-found">ของติดคลัง</span>';if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
-  if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;
+  if(mode==='count'){if(fixed(i))return`<button data-a="unfixed" data-sn="${sn}">เอาออกจากของติดคลัง</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>${cur(i)==='found'&&!st(i).cut?`<button data-a="fixed" data-sn="${sn}">ของติดคลัง</button>`:''}`}
   if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button><button data-a="hide" data-sn="${sn}">นำออก</button>`;
   if(mode==='cutx')return`<button data-a="hide" data-sn="${sn}">นำออก</button>`;
   if(mode==='hid')return`<button data-a="unhide" data-sn="${sn}">นำกลับ</button>`;
@@ -229,13 +229,13 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
     const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:filt.s==='found'?st(i).st==='found'||!!st(i).cut:st(i).st===filt.s&&!st(i).cut))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
     /* 3 sections (found incl. cut / missing / not checked yet), each grouped by item name; sections and groups open/close and stay that way */
-    const sec=i=>st(i).cut||cur(i)==='found'?'found':cur(i)==='missing'?'missing':'none',op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
-    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบแล้ว (รวมที่ตัดแล้ว)'],['missing','ไม่พบ'],['none','ยังไม่ได้ตรวจ']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
+    const sec=i=>fixed(i)?'fixed':st(i).cut||cur(i)==='found'?'found':cur(i)==='missing'?'missing':'none',op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
+    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบแล้ว (รวมที่ตัดแล้ว)'],['missing','ไม่พบ'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
       const g={};for(const i of a)(g[i.name]=g[i.name]||[]).push(i);
       return`<details class="sec" data-k="s:${s}"${op('s:'+s)?' open':''}><summary>${t} <span>${a.length} ชิ้น</span></summary>${Object.entries(g).map(([n,b])=>{const kk='g:'+s+'|'+n;return`<details class="gd" data-k="${esc(kk)}"${op(kk)?' open':''}><summary class="grp"><b>${esc(n)}</b><span>${b.length} ชิ้น</span></summary>${table(b,'count')}</details>`}).join('')}</details>`}).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
   if(tab==='cut'&&document.activeElement&&document.activeElement.matches&&document.activeElement.matches('#view [data-gwo],#view [data-gdest],#view [data-ivpn]'))return;
-  if(tab==='cut'){const hv=filt.c==='hid',all=filt.c!=='need'&&!hv;const inst=i=>i.res==='ติดตั้ง'&&st(i).st!=='found'&&!st(i).cut;const nh=S.items.filter(i=>inst(i)&&hid(i)).length;
+  if(tab==='cut'){const hv=filt.c==='hid',all=filt.c!=='need'&&!hv;const inst=i=>i.res==='ติดตั้ง'&&st(i).st!=='found'&&!st(i).cut&&!fixed(i);const nh=S.items.filter(i=>inst(i)&&hid(i)).length;
     const pool=hv?S.items.filter(i=>inst(i)&&hid(i)):all?S.items.filter(i=>inst(i)&&!hid(i)):S.items.filter(i=>needCut(i)&&!hid(i)),done=hv?[]:S.items.filter(i=>st(i).cut),g={};
     const gl={};for(const i of pool){const q=gkey(i);gl[q.k]=gl[q.k]||q.l;(g[q.k]=g[q.k]||[]).push(i)}lists.cut=all?pool:[...pool,...done];
     const rk=kk=>kk[0]==='J'?1:kk[0]==='S'?2:0;const ent=Object.entries(g).sort((x,y)=>rk(x[0])-rk(y[0])||y[1].length-x[1].length);
@@ -457,6 +457,7 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
 
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
+  if(a==='fixed'||a==='unfixed'){act(sn,'fixed',a==='fixed'?'1':'');toast(a==='fixed'?'ย้ายไปของติดคลังแล้ว':'เอาออกจากของติดคลังแล้ว');return}
   if(a==='lookup'){findSn(sn);location.hash='#find';scrollTo(0,0);return}
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
     if(!wo&&b.dataset.ok!=='1'){b.dataset.ok='1';b.dataset.t=b.textContent;b.textContent='ไม่มี WO · กดอีกครั้งเพื่อยืนยัน';b.style.background='#e67e22';toast('กลุ่มนี้ไม่มี WO ระบบจะเปิดใบจากเมนู Stock Transfer ไปที่ Node ปลายทาง ถ้าถูกต้อง กดปุ่มอีกครั้ง');setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent=b.dataset.t;b.style.background=''}},8000);return}
