@@ -561,7 +561,7 @@ function instSync_() {
 
 
 /* ===== the old bookmarklets, now run by the sheet (AMORN 2026-12-11: "ย้ายให้หมดเลย") ===== */
-const T0_ = Date.now(), BUDGET_ = 270000;            // Apps Script stops a call at 6 min: stop early, the app calls again
+const T0_ = Date.now(), BUDGET_ = 150000;            // Apps Script stops a call at 6 min: stop early, the app calls again
 const late_ = () => Date.now() - T0_ > BUDGET_;
 function logLocked_(entries) {
   if (!entries.length) return;

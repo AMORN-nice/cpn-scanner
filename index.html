@@ -405,9 +405,11 @@ async function crmRun(body,label){if(crmBusy){toast('กำลังทำงา
     crmShow(`<b>${esc(label)} เสร็จแล้ว</b>`+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)))}
   catch(err){crmShow(`<b style="color:var(--bad)">${esc(label)} ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
   finally{tick();crmBusy=false;load()}}
-async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const since=all?new Date().toISOString():'';let total=null,left=0,errs=0,stuck=0,stop=null;
+async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;/* "เช็คใหม่ทุกตัว" keeps its start time until it finishes, so pressing again continues instead of starting over */
+  const old=LS.get('enrSince','');const since=all?(old&&Date.now()-Date.parse(old)<864e5?old:new Date().toISOString()):'';if(all)LS.set('enrSince',since);let total=null,left=0,errs=0,stuck=0,stop=null,fails=0;
   try{for(let r=0;r<40;r++){if(stop)stop();stop=progStart('เช็คผล CRM',()=>total==null?'':`· เหลือ ${left} จาก ${total} ตัว`);
-      const j=await api({action:'crm_enrich',since});if(total==null)total=j.total;errs+=j.errs||0;stuck=j.left>=left&&r>0?stuck+1:0;left=j.left;if(!left||stuck>=2)break}
+      let j;try{j=await api({action:'crm_enrich',since});fails=0}catch(err){if(!/fetch|network|load/i.test(String(err))||++fails>3)throw err;await new Promise(z=>setTimeout(z,8000));continue}if(total==null)total=j.total;errs+=j.errs||0;stuck=j.left>=left&&r>0?stuck+1:0;left=j.left;if(!left||stuck>=2)break}
+    if(all&&!left)localStorage.removeItem('enrSince');
     if(stop){stop();stop=null}crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
   catch(err){if(stop){stop();stop=null}crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
   finally{if(stop)stop();crmBusy=false;load()}}
