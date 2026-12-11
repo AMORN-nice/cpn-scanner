@@ -150,8 +150,16 @@ function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-l
   if(location.hash==='#inst'){instAdd(code);return}
   if(location.hash==='#find'){findSn(code);return}
   const it=find(code);
+  if(it&&st(it).cut){flash(false,'ตัวนี้ตัดไปแล้ว'+(st(it).cutstrf?' ('+st(it).cutstrf+')':'')+': '+it.sn);toast('ตัวนี้ตัดออกไปแล้ว'+(st(it).cutstrf?' ใน '+st(it).cutstrf:'')+' ไม่ได้เปลี่ยนสถานะ ถ้าของอยู่จริงให้เช็คในหน้าค้นหา');return}
   if(it){if(cur(it)!=='found')act(it.sn,'found');flash(true,'พบ: '+it.sn+' · '+it.name)}
-  else{if(!tray.includes(code)&&!S.extras.some(x=>k(x.sn)===k(code))){tray.unshift(code);LS.set('tray',tray)}flash(false,'ไม่อยู่ในรายการ: '+code);render()}}
+  else{if(!S.extras.some(x=>k(x.sn)===k(code)))act(code,'extra');flash(false,'ไม่อยู่ในรายการ เก็บไว้ในของเกิน: '+code);xCheck([code])}}
+/* ของเกิน: every unlisted scan is kept (log extra) and checked in CRM (read-only crm_find); results cached on this device */
+let xchk=LS.get('xchk',{}),xBusy=0;
+function xCheck(sns){for(const sn of sns){if(xchk[k(sn)]&&!xchk[k(sn)].err)continue;xchk[k(sn)]={busy:1};xBusy++;
+  api({action:'crm_find',sn}).then(j=>{xchk[k(sn)]=j.found?{wh:(j.now&&j.now.wh)||'',circuit:(j.now&&j.now.circuit)||'',strf:j.strf?j.strf.name:'',strfst:j.strf?j.strf.status:'',to:j.strf?j.strf.to:'',site:j.strf?j.strf.site:'',desc:j.strf?(j.strf.desc||'').slice(0,160):'',name:j.name||''}:{none:1}})
+  .catch(e=>{xchk[k(sn)]={err:String(e)}}).finally(()=>{xBusy--;LS.set('xchk',xchk);if(location.hash==='#extra')render()})}}
+const xRes=sn=>{const r=xchk[k(sn)];if(!r)return'<span class="note">ยังไม่เช็ค</span>';if(r.busy)return'<span class="note">กำลังเช็คใน CRM…</span>';if(r.err)return`<span style="color:var(--bad)">เช็คไม่ได้: ${esc(r.err)}</span>`;if(r.none)return'<span style="color:var(--bad)">ไม่เจอใน CRM</span>';
+  return`${esc(r.name)}<br><b>${esc(r.wh)}</b>${r.circuit?' · '+esc(r.circuit):''}${r.strf?`<div class="note">${esc(r.strf)} · ${esc(r.strfst)}${r.site?' · '+esc(r.site):''}</div><div class="note">${esc(r.desc)}</div>`:''}`};
 
 /* ---------- views ---------- */
 function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
@@ -247,7 +255,8 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     v.innerHTML=`<p class="help">ใบ STRF ที่เปิดตัดแล้ว รอผู้อนุมัติ กดเลข STRF เพื่อเปิดใบใน CRM แล้ว approve ตามลำดับ ใบจะหายจากหน้านี้เมื่อกดเช็คแล้วสถานะใน CRM เป็น Approved</p><div class="row"><button class="pri" data-o="sync">เช็คสถานะใน CRM</button><button data-x="apv">คัดลอกไปวางใน Excel</button></div>`+
     (l.length?Object.entries(g).map(([kk,a])=>{const x=st(a[0]);return`<div class="grp"><b>${/^STRF-/.test(kk)?`<a href="${st(a[0]).strfid?'http://203.151.143.173:8080/app/index.php/stockTransfers/default/details?id='+encodeURIComponent(st(a[0]).strfid):CRM+encodeURIComponent(kk)}" target="_blank" rel="noopener">${esc(kk)}</a>`:esc(kk)}</b><span class="pill p-cut">สถานะใน CRM: ${esc(st(a[0]).strfst||'ยังไม่ได้เช็ค')}</span><span>${a.length} ชิ้น · บันทึกโดย ${esc(x.by||'-')} · ${esc((x.time||'').slice(0,10))}</span><small>${esc([x.cutwo&&'WO '+x.cutwo,destOf(a[0])&&'ปลายทาง '+destOf(a[0])].filter(Boolean).join(' · ')||job(a[0])||'')}</small></div>${table(a,'done')}`}).join(''):'<div class="empty">ไม่มีใบที่รอ Approve</div>');return}
   if(tab==='lost'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
-  if(tab==='extra'){v.innerHTML=`<p class="help">Serial ที่เจอในคลังแต่ไม่อยู่ในรายการรอบนี้</p>`+(S.extras.length?`<table class="stack"><thead><tr><th>Serial</th><th>เวลา</th><th>โดย</th><th></th></tr></thead><tbody>${S.extras.map(x=>`<tr><td class="sn">${esc(x.sn)}</td><td>${esc(new Date(x.time).toLocaleString('th-TH'))}</td><td>${esc(x.by)}</td><td><button data-a="delextra" data-sn="${esc(x.sn)}">ลบ</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ยังไม่มี</div>');return}
+  if(tab==='extra'){const un=S.extras.filter(x=>!xchk[k(x.sn)]||xchk[k(x.sn)].err).map(x=>x.sn);if(un.length&&!xBusy)xCheck(un.slice(0,30));
+    v.innerHTML=`<p class="help">Serial ที่สแกนเจอในคลังแต่ไม่อยู่ในรายการรอบนี้ ระบบเก็บไว้ให้และเช็คใน CRM ให้เองว่าอยู่ที่ไหน (อ่านอย่างเดียว)</p><div class="row"><button data-o="xall">เช็คใน CRM ใหม่ทั้งหมด</button></div>`+(S.extras.length?`<table class="stack"><thead><tr><th>Serial</th><th>ใน CRM</th><th>เวลา</th><th>โดย</th><th></th></tr></thead><tbody>${S.extras.map(x=>`<tr><td class="sn">${esc(x.sn)}</td><td>${xRes(x.sn)}</td><td>${esc(new Date(x.time).toLocaleString('th-TH'))}</td><td>${esc(x.by)}</td><td><button data-a="lookup" data-sn="${esc(x.sn)}">${SV(IC.find)}ค้นหา</button><button data-a="delextra" data-sn="${esc(x.sn)}">ลบ</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ยังไม่มี</div>');return}
   if(tab==='import'){v.innerHTML=`<p class="help">เลือกไฟล์ตารางตรวจนับเดือนใหม่ (.xlsx) แอปจะดึงชีต ZASS เฉพาะคลังที่กำหนด แล้วสร้างรอบใหม่ ผลตรวจและผล CRM ของ Serial เดิมจะยกมาให้</p>
     <div class="row"><input type="file" id="xf" accept=".xlsx,.xls" class="grow"></div><div class="row"><label>คลัง <input id="xwh" value="CPN1" size="6"></label><label>ชื่อรอบ <input id="xr" size="10" placeholder="เช่น 2570-01"></label></div><div id="xp"></div>
     <h3>เช็คผล CRM ของรอบนี้</h3><p class="help">ระบบเข้า CRM ไล่ค้น Serial ของรอบนี้แล้วเขียนผล (ติดตั้ง / Spare / ไม่มั่นใจ) ลงชีตเอง อ่านอย่างเดียว ของเยอะจะทำเป็นชุดๆ ต่อกันเอง ปล่อยหน้านี้เปิดไว้จนเสร็จ</p>
@@ -502,6 +511,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
   if(a)act(sn,a);
   if(b.dataset.o==='invcopy'){try{await navigator.clipboard.writeText($('#invl').value);toast('คัดลอกลิงก์แล้ว')}catch(_){$('#invl').select();toast('กดค้างแล้วคัดลอกเอง')}return}
+  if(b.dataset.o==='xall'){for(const x of S.extras)delete xchk[k(x.sn)];LS.set('xchk',xchk);xCheck(S.extras.map(x=>x.sn));render();return}
   if(b.dataset.o==='crmclose'){$('#crmlog').innerHTML='';return}
   if(b.dataset.o==='crmtest'){const o=$('#crmt');o.innerHTML='<div class="note">กำลังทดสอบ…</div>';api({action:'crm_test'}).then(j=>{o.innerHTML=`<div class="card"><b>เชื่อม CRM ได้</b><div>ล็อกอินเป็น: ${esc(j.me)}</div><div class="note">ใบล่าสุดใน CRM: ${esc((j.latest||[]).join(' · '))}</div></div>`}).catch(err=>{o.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`});return}
   if(b.dataset.o==='rxup'){crmRun({action:'crm_rx'},'ดึงใบที่โอนเข้า CPN1');return}
