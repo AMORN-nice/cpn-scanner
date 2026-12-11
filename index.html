@@ -209,9 +209,10 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     <h3>นำเข้าผลเช็ค CRM จากไฟล์ Excel</h3><p class="help">ใช้เมื่อมีไฟล์ผลเช็คที่ทำไว้แล้ว (ไฟล์ "เช็คของ_CPN1_…" ชีต "ทั้งหมด") จะเขียน STRF / WO / SO / Description / ผล ลงรอบปัจจุบัน ไม่ต้องเช็ค CRM ใหม่</p>
     <div class="row"><input type="file" id="rf" accept=".xlsx" class="grow"></div><div id="rp"></div>`;
     $('#xf').onchange=readX;$('#rf').onchange=readR;return}
-  if(tab==='rx'){const l=(S.rx||[]).slice().sort((a,b)=>String(b.name).localeCompare(String(a.name)));
-    v.innerHTML=`<p class="help">ใบ STRF ที่คลังอื่นโอนเข้า CPN1-คลังชุมพร และยังไม่จบ (ยังไม่ Approved) กดเลขใบเพื่อเปิดใน CRM</p>
-    <div class="row"><button class="pri" data-o="rxup">อัพเดท</button><span class="note">${S.rxAt?'ดึงจาก CRM ล่าสุด '+esc(new Date(S.rxAt).toLocaleString('th-TH')):'ยังไม่เคยดึงจาก CRM'}</span></div>
+  if(tab==='rx'){/* show only STRFs already in a Pending step and with items; Initial / empty ones are still tracked by rx.js (they may move on later) but hidden */
+    const all=S.rx||[],l=all.filter(x=>/^Pending/i.test(x.status||'')&&(x.items||[]).length).sort((a,b)=>String(b.name).localeCompare(String(a.name))),hid=all.length-l.length;
+    v.innerHTML=`<p class="help">ใบ STRF ที่คลังอื่นโอนเข้า CPN1-คลังชุมพร อยู่ในขั้น Pending (ยังไม่ Approved) และมีของในใบ กดเลขใบเพื่อเปิดใน CRM</p>
+    <div class="row"><button class="pri" data-o="rxup">อัพเดท</button><span class="note">${S.rxAt?'ดึงจาก CRM ล่าสุด '+esc(new Date(S.rxAt).toLocaleString('th-TH')):'ยังไม่เคยดึงจาก CRM'}${hid?' · ซ่อน '+hid+' ใบ (ยังไม่ Pending หรือไม่มีของ)':''}</span></div>
     <p class="help">กดอัพเดท แอปจะเปิดหน้า CRM ให้ ในหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์ก "รับของเข้า" (ดูในแท็บตั้งค่า) แล้วกลับมาหน้านี้ รายการจะอัปเดตเอง</p>`+
     (S.rx===undefined||!Array.isArray(S.rx)?'<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>':
     l.length?l.map(x=>`<div class="grp"><b><a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)}</a></b><span class="pill p-cut">${esc(x.status)}</span><span>จาก ${esc(x.from)} · ${esc(x.date||'')} · ${(x.items||[]).length} รายการ</span><small>${esc([x.wo&&'WO '+x.wo,x.so&&'SO '+x.so,x.site&&'Site '+x.site,x.requestor&&'ผู้ขอ '+x.requestor].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(x.desc||'')}</small></div>
