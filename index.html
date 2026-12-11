@@ -41,6 +41,7 @@ details.sec>summary{cursor:pointer;font-weight:bold;padding:10px 12px;margin-top
 .note{font-size:13px;color:var(--mut)}.empty{padding:26px;text-align:center;color:var(--mut)}
 .card{border:2px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
 .tray{border:2px dashed var(--bad);border-radius:8px;padding:8px 12px;margin:8px 0}
+#crmlog{position:fixed;left:8px;right:8px;bottom:8px;z-index:30;max-width:700px;margin:0 auto;max-height:55vh;overflow:auto}#crmlog .card{background:var(--bg);margin:0;box-shadow:0 2px 14px rgba(0,0,0,.3)}
 .toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:1}
 code{overflow-wrap:anywhere;font-size:13px}
 @media(max-width:600px){.tally{grid-template-columns:repeat(3,minmax(0,1fr))}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut)}.stack td:empty{display:none}}
@@ -301,10 +302,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-r]')
   if(r==='clear'){rd={sns:[],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();return}
   if(r==='cancel'){const x=(S.ret||[]).find(y=>y.id===b.dataset.id);if(!x||x.strfid)return;if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='กดอีกครั้งเพื่อยืนยันยกเลิก';setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent='ยกเลิกใบนี้'}},6000);return}act(x.id,'ret','');toast('ยกเลิกแล้ว');return}
   if(r==='run'||r==='sync'){if(retBusy)return;retBusy=true;const all=document.querySelectorAll('button[data-r="run"],button[data-r="sync"]');all.forEach(x=>x.disabled=true);const t=b.textContent;b.textContent='กำลังทำใน CRM… (อาจใช้ 1-2 นาที)';
-    const lg=$('#retlog');if(lg)lg.innerHTML='';
+    const lg=$('#retlog');if(lg)lg.innerHTML='';const stop=progStart(r==='run'?'เปิดใบคืนของใน CRM':'เช็คสถานะใบคืน');
     api(r==='run'?{action:'ret_run',id:b.dataset.id}:{action:'ret_sync'}).then(j=>{if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`})
       .catch(err=>{if(lg)lg.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`})
-      .finally(()=>{retBusy=false;all.forEach(x=>{x.disabled=false});b.textContent=t;load()});return}
+      .finally(()=>{stop();$('#crmlog').innerHTML='';retBusy=false;all.forEach(x=>{x.disabled=false});b.textContent=t;load()});return}
   if(r==='save'){const vpn=rd.vpn.toUpperCase().replace(/\s+/g,''),wo=rd.wo.toUpperCase().replace(/\s+/g,'');
     if(!rd.sns.length){toast('ยังไม่มี Serial');return}if(!/^VPN\w+$/.test(vpn)){toast('ใส่เลข VPN ให้ถูก เช่น VPN19160');return}if(wo&&!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}
     if(!rd.to){toast('เลือกคลังปลายทางก่อน');return}if(!rd.reason){toast('เลือก Reason ก่อน');return}if(!String(rd.desc||'').trim()){toast('ใส่ Description ก่อน');return}
@@ -340,9 +341,9 @@ function instView(v){
     ${left?`<button class="cutb" data-i="run" data-id="${esc(b.id)}">ทำต่อใน CRM</button>`:''}${b.strfid?'':`<button data-i="cancel" data-id="${esc(b.id)}">ยกเลิก</button>`}</div>
     <table class="stack"><thead><tr><th>Serial</th><th>ในใบ STRF</th></tr></thead><tbody>${(b.sns||[]).map(x=>`<tr><td class="sn">${esc(x)}</td><td>${d.some(y=>k(y)===k(x))?'✓ ใส่แล้ว':'-'}</td></tr>`).join('')}</tbody></table>`}).join(''):'<div class="empty">ไม่มีงานที่รอ Approve</div>'}
 async function instCall(body,b){if(instBusy)return;instBusy=true;const bs=document.querySelectorAll('button[data-i="go"],button[data-i="run"],button[data-i="sync"]');bs.forEach(x=>x.disabled=true);const t=b.textContent;b.textContent='กำลังทำใน CRM… (อาจใช้ 1-2 นาที)';
-  const lg=$('#instlog');try{const j=await api(body);if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`}
+  const lg=$('#instlog'),stop=progStart(b.dataset.i==='sync'?'เช็คสถานะงานติดตั้ง':'ทำเข้าลูกค้าใน CRM');try{const j=await api(body);if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`}
   catch(err){if(lg)lg.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`}
-  finally{instBusy=false;bs.forEach(x=>{if(x.isConnected)x.disabled=false});if(b.isConnected)b.textContent=t;load()}}
+  finally{stop();$('#crmlog').innerHTML='';instBusy=false;bs.forEach(x=>{if(x.isConnected)x.disabled=false});if(b.isConnected)b.textContent=t;load()}}
 document.addEventListener('click',async e=>{const b=e.target.closest('button[data-i]');if(!b)return;const r=b.dataset.i;
   if(r==='del'){idr.sns=idr.sns.filter(x=>x!==b.dataset.c);idSave();instDraw();return}
   if(r==='clear'){idr={sns:[],vpn:'',wo:''};idSave();$('#view').innerHTML='';render();return}
@@ -359,18 +360,21 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button[dat
 let crmBusy=false;
 async function flushNow(){for(let i=0;i<40&&queue.length;i++){await flush();if(queue.length)await new Promise(r=>setTimeout(r,500))}if(queue.length)throw 'ส่งข้อมูลลงชีตไม่ได้'}
 const crmShow=(h,bad)=>{$('#crmlog').innerHTML=`<div class="card"${bad?' style="border-color:var(--bad)"':''}>${h}<div class="row" style="margin:6px 0 0"><button data-o="crmclose">ปิด</button></div></div>`};
+/* progress bar: the sheet notes how far it got (?action=prog), the app asks every 2.5 s */
+function progStart(label,extra){const t0=Date.now();let pr=null;const draw=()=>{$('#crmlog').innerHTML=`<div class="card"><b>${esc(label)}</b> · ${Math.round((Date.now()-t0)/1000)} วินาที${extra?' '+esc(extra()):''}<div style="background:var(--zone);border-radius:4px;height:14px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${Math.round((pr?pr.p:0)*100)}%;background:var(--blue);transition:width .4s"></div></div><div class="note">${esc(pr?pr.t:'กำลังเริ่ม…')}</div><div class="note">ทำอย่างอื่นต่อได้ แต่อย่าปิดหน้านี้</div></div>`};
+  draw();const a=setInterval(draw,1000),b=setInterval(async()=>{try{const j=await (await fetch(cfg.url+'?action=prog&pin='+encodeURIComponent(cfg.pin))).json();if(j&&j.at>t0-2000)pr=j}catch(_){}},2500);return()=>{clearInterval(a);clearInterval(b)}}
 async function crmRun(body,label){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const log=[];let n=0;
-  const t0=Date.now(),tick=setInterval(()=>{if(crmBusy)$('#crmlog').innerHTML=`<div class="card"><b>${esc(label)}</b> · กำลังทำใน CRM… ${Math.round((Date.now()-t0)/1000)} วินาที${n?' (รอบ '+(n+1)+')':''}<div class="note">ทำต่อได้ ไม่ต้องรอ แต่อย่าปิดหน้านี้</div></div>`},1000);
+  const tick=progStart(label,()=>n?'(รอบ '+(n+1)+')':'');
   try{await flushNow();for(;;){const j=await api(body);log.push(...(j.log||[]));if(!j.more||++n>=6)break}
     crmShow(`<b>${esc(label)} เสร็จแล้ว</b>`+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)))}
   catch(err){crmShow(`<b style="color:var(--bad)">${esc(label)} ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
-  finally{clearInterval(tick);crmBusy=false;load()}}
-async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const since=all?new Date().toISOString():'';let total=null,left=0,errs=0,stuck=0;
-  try{for(let r=0;r<40;r++){$('#crmlog').innerHTML=`<div class="card"><b>เช็คผล CRM</b> · ${total==null?'กำลังเริ่ม…':`เหลือ ${left} จาก ${total} ตัว`}<div class="note">ทำเป็นชุด ชุดละประมาณ 4 นาที อย่าปิดหน้านี้</div></div>`;
+  finally{tick();crmBusy=false;load()}}
+async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const since=all?new Date().toISOString():'';let total=null,left=0,errs=0,stuck=0,stop=null;
+  try{for(let r=0;r<40;r++){if(stop)stop();stop=progStart('เช็คผล CRM',()=>total==null?'':`· เหลือ ${left} จาก ${total} ตัว`);
       const j=await api({action:'crm_enrich',since});if(total==null)total=j.total;errs+=j.errs||0;stuck=j.left>=left&&r>0?stuck+1:0;left=j.left;if(!left||stuck>=2)break}
-    crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
-  catch(err){crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
-  finally{crmBusy=false;load()}}
+    if(stop){stop();stop=null}crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
+  catch(err){if(stop){stop();stop=null}crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
+  finally{if(stop)stop();crmBusy=false;load()}}
 
 let xItems=null,xFile='';
 async function readR(e){const f=e.target.files[0];if(!f)return;const P=$('#rp');P.innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';

@@ -45,6 +45,7 @@ function doGet(e) {
   if (p.pin !== PIN) return out_({ error: 'pin' });
   try {
     if (p.action === 'state') return out_(state_());
+    if (p.action === 'prog') return out_(JSON.parse(CacheService.getScriptCache().get('crmprog') || '{}'));
     if (p.action === 'pending') return out_(pending_(p.all === '1'));
     return out_({ ok: true, round: currentRound_() });
   } catch (err) { return out_({ error: String(err) }); }
@@ -231,6 +232,8 @@ function crm_(path, opt) {
 const crmJson_ = path => JSON.parse(crm_(path));
 /* the form page script puts the next STRF number into Name: document.getElementById('StockTransfer_name').value = 'STRF-...' */
 function strfPreview_(h) { return (String(h).match(/StockTransfer_name['"]\)\.value\s*=\s*['"](STRF-[^'"]+)['"]/) || [])[1] || ''; }
+/* progress for the app's bar: the app asks ?action=prog every few seconds while a CRM job runs */
+function prog_(text, frac) { try { CacheService.getScriptCache().put('crmprog', JSON.stringify({ t: text, p: Math.max(0, Math.min(1, frac || 0)), at: Date.now() }), 600); } catch (e) {} }
 function csrf_(h) { return (String(h).match(/value="([^"]+)"\s+name="YII_CSRF_TOKEN"/) || String(h).match(/name="YII_CSRF_TOKEN"\s+value="([^"]+)"/) || [])[1]; }
 function form_(pairs) { return pairs.map(p => encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1] == null ? '' : String(p[1]))).join('&'); }
 
@@ -384,7 +387,8 @@ function retRun_(id) {
   const list = retAll_().filter(b => b.strfst !== 'Approved' && (!id || b.id === id));
   if (!list.length) return { ok: true, log: ['ไม่มีใบคืนที่รอ'] };
   const log = [], me = crmMe_();
-  list.forEach(b0 => {
+  list.forEach((b0, bi) => {
+    const pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + b0.vpn + ' · ' + t, (bi + f) / list.length);
     const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [];
     b.done = b.done || []; b.err = ''; const bad = [];
     try {
@@ -393,7 +397,8 @@ function retRun_(id) {
       if (b.strfst && OPEN_.indexOf(b.strfst) < 0) throw new Error((b.strf || '') + ' สถานะ ' + b.strfst + ' แก้ไม่ได้แล้ว');
       /* 1. every serial must be at this customer now */
       const ok = {}, src = [];
-      sns.forEach(sn => {
+      sns.forEach((sn, si) => {
+        pg('เช็ค ' + sn + ' (' + (si + 1) + '/' + sns.length + ')', 0.3 * si / sns.length);
         if (hasSn_(b.done, sn)) return;
         try {
           const W = assetWhere_(sn);
@@ -423,7 +428,7 @@ function retRun_(id) {
       if (P.by !== me) throw new Error(strf.name + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
       if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
       if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
-      todo.forEach(sn => { if (hasSn_(P.sns, sn)) return; try { retAddItem_(strf.id, strf.name, ok[sn], b.reason); } catch (e) { bad.push(sn + ': ' + e.message); } });
+      todo.forEach((sn, ti) => { pg((P.name || '') + ' · ใส่ของ ' + (ti + 1) + '/' + todo.length + ' · ' + sn, 0.4 + 0.6 * ti / todo.length); if (hasSn_(P.sns, sn)) return; try { retAddItem_(strf.id, strf.name, ok[sn], b.reason); } catch (e) { bad.push(sn + ': ' + e.message); } });
       /* 5. check on CRM and save */
       P = strfRead_(strf.id);
       b.done = sns.filter(sn => hasSn_(P.sns, sn)); b.strfst = P.status;
@@ -485,7 +490,8 @@ function instRun_(id) {
   const list = (state_().inst || []).filter(b => b.strfst !== 'Approved' && (!id || b.id === id));
   if (!list.length) return { ok: true, log: ['ไม่มีงานที่รอ'] };
   const log = [], me = crmMe_();
-  list.forEach(b0 => {
+  list.forEach((b0, bi) => {
+    const pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + b0.vpn + ' · ' + t, (bi + f) / list.length);
     const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [], bad = [];
     b.done = b.done || []; b.err = '';
     let extra = [];
@@ -494,7 +500,8 @@ function instRun_(id) {
       if (b.strfst && OPEN_.indexOf(b.strfst) < 0) throw new Error((b.strf || '') + ' สถานะ ' + b.strfst + ' แก้ไม่ได้แล้ว');
       /* 1. every serial must be in CPN1 now */
       const ok = {};
-      sns.forEach(sn => {
+      sns.forEach((sn, si) => {
+        pg('เช็ค ' + sn + ' (' + (si + 1) + '/' + sns.length + ')', 0.3 * si / sns.length);
         if (hasSn_(b.done, sn)) return;
         try {
           const W = assetWhere_(sn);
@@ -524,7 +531,7 @@ function instRun_(id) {
       if (P.by !== me) throw new Error(strf.name + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
       if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
       if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
-      todo.forEach(sn => { if (hasSn_(P.sns, sn)) return; try { retAddItem_(strf.id, strf.name, ok[sn], 'Install'); } catch (e) { bad.push(sn + ': ' + e.message); } });
+      todo.forEach((sn, ti) => { pg((P.name || '') + ' · ใส่ของ ' + (ti + 1) + '/' + todo.length + ' · ' + sn, 0.4 + 0.6 * ti / todo.length); if (hasSn_(P.sns, sn)) return; try { retAddItem_(strf.id, strf.name, ok[sn], 'Install'); } catch (e) { bad.push(sn + ': ' + e.message); } });
       P = strfRead_(strf.id);
       b.done = sns.filter(sn => hasSn_(P.sns, sn)); b.strfst = P.status;
       todo.filter(sn => !hasSn_(P.sns, sn) && !bad.some(x => x.indexOf(sn + ':') === 0)).forEach(sn => bad.push(sn + ': ไม่ขึ้นในใบ'));
@@ -570,7 +577,9 @@ function syncRun_() {
   const S = state_(), real = {}, by = {}, log = [], out = [], t = new Date().toISOString();
   S.items.forEach(i => real[k_(i.sn)] = i.sn);
   Object.keys(S.status).forEach(k => { const s = S.status[k]; if (s.cut && s.cutstrf && s.strfst !== 'Approved') (by[s.cutstrf] = by[s.cutstrf] || { id: s.strfid || '', sns: [] }).sns.push(real[k] || k); });
-  Object.keys(by).forEach(name => {
+  const names = Object.keys(by);
+  names.forEach((name, ni) => {
+    prog_('เช็คสถานะ ' + name + ' (' + (ni + 1) + '/' + names.length + ')', ni / names.length);
     if (late_()) return;
     try {
       const id = by[name].id || strfIdByName_(name); if (!id) { log.push('✗ ' + name + ': ไม่เจอใน CRM'); return; }
@@ -590,6 +599,7 @@ function rxRun_() {
   let newest = '', reached = false, total = 0;
   try {
     for (let n = 1; n <= 60 && !reached && !late_(); n++) {
+      prog_('ค้นใบที่โอนเข้า CPN1 · หน้า ' + n, 0.4 * n / 60);
       const h = crm_(url(n));
       if (n === 1) total = +((h.match(/class="summary"[^>]*>([^<]*)/) || [])[1] || '').replace(/[^\d]/g, '') || 0;
       const rows = rows_html_(itemsTable_(h)).map(td => ({ id: ((td.join('').match(/stockTransfers\/default\/details\?id=(\d+)/) || [])[1]) || '', c: td.map(txt_) })).filter(r => r.id);
@@ -604,7 +614,8 @@ function rxRun_() {
   } finally { crm_(CRM_A + '/stockTransfers/default/list?clearingSearch=1'); }
   (S.rx || []).forEach(x => { if (!open.some(o => o.name === x.name)) open.push({ name: x.name, id: x.id, status: x.status, from: x.from }); });
   const out = [];
-  open.forEach(o => {
+  open.forEach((o, oi) => {
+    prog_('อ่านใบ ' + (oi + 1) + '/' + open.length + ' · ' + o.name, 0.4 + 0.6 * oi / open.length);
     const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + o.id), c = n => cell_(h, n).text;
     const items = [];
     const add = html => html.split(/<tr[\s>]/).slice(1).filter(r => /stockTransferItems\/default\/details\?id=/.test(r)).forEach(r => { const t = tds_(r); if (t.length > 5) items.push({ name: txt_(t[0]), sn: txt_(t[5]), qty: txt_(t[3]), rcv: /checked/i.test(t[2]) ? 1 : 0 }); });
@@ -630,8 +641,10 @@ function enrichRun_(since) {
   const strf = id => cache[id] || (cache[id] = (() => { const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + id), c = n => cell_(h, n).text;
     return { name: c('Name'), created: c('Created Date'), from: c('From Location'), wo: c('Workorder'), so: c('Service Order'), desc: c('Description') }; })());
   let errs = 0;
-  for (const sn of todo) {
+  for (let ei = 0; ei < todo.length; ei++) {
+    const sn = todo[ei];
     if (late_()) break;
+    prog_('เช็ค ' + sn + ' (' + (ei + 1) + '/' + todo.length + ' ในชุดนี้)', ei / todo.length);
     try {
       const h = crm_(CRM_A + '/warehouseManagements/default/list?WarehouseManagementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(sn) + '&WarehouseManagementsSearchForm%5BanyMixedAttributesScope%5D%5B%5D=identityNumber');
       const t = itemsTable_(h), hd = heads_(t), ix = n => hd.indexOf(n);
@@ -689,7 +702,10 @@ function cutRun_(only) {
   });
   if (skip.length) log.push('✗ ข้าม ' + skip.length + ' ชิ้นที่ไม่มี WO และปลายทางไม่ใช่ Node: ' + skip.join(', '));
   let more = false;
-  Object.keys(groups).forEach(g => {
+  const gks = Object.keys(groups);
+  gks.forEach((g, gi) => {
+    const pg = (t, f) => prog_('ใบ ' + (gi + 1) + '/' + gks.length + ' · ' + g + ' · ' + t, (gi + f) / gks.length);
+    pg('เตรียมเปิดใบ', 0);
     if (late_()) { more = true; return; }
     const items = groups[g], isWo = !!items[0].wo, wo = isWo ? items[0].wo : '', dest = items[0].dest, out = [], E = (sn, a, n) => ({ sn: sn, action: a, note: n == null ? '' : String(n), by: 'ระบบตัด', time: new Date().toISOString() });
     try {
@@ -724,7 +740,8 @@ function cutRun_(only) {
       if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
       if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
       const bad = [];
-      items.forEach(x => {
+      items.forEach((x, xi) => {
+        pg((P.name || '') + ' · ใส่ของ ' + (xi + 1) + '/' + items.length + ' · ' + x.sn, 0.3 + 0.7 * xi / items.length);
         if (hasSn_(P.sns, x.sn)) return;
         if (late_()) { more = true; return; }
         try {
