@@ -3,104 +3,203 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>สแกน Serial</title>
+<title>คลัง CPN</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
 <style>
-:root{--ok:#2bd17e;--bad:#ff5a4e}
-*{box-sizing:border-box}
-body{margin:0;background:#000;color:#fff;font:16px/1.5 system-ui,"Noto Sans Thai",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
-.cam{position:relative;width:100%;height:58vh;overflow:hidden;background:#111}
-video{width:100%;height:100%;object-fit:cover}
-.frame{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.7);border-radius:10px;transition:border-color .15s,box-shadow .15s}
-.frame.ok{border-color:var(--ok);box-shadow:0 0 0 9999px rgba(43,209,126,.18)}
-.line{position:absolute;left:8%;right:8%;top:50%;height:2px;background:var(--bad);box-shadow:0 0 8px var(--bad)}
-.frame.bad{border-color:var(--bad);box-shadow:0 0 0 9999px rgba(255,90,78,.2)}
-.frame.ok+.line{background:var(--ok);box-shadow:0 0 8px var(--ok)}
-.msg{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-weight:600;text-shadow:0 1px 3px #000}
-.bar{display:flex;gap:8px;padding:10px;flex-wrap:wrap}
-button{flex:1 1 30%;min-height:48px;font:inherit;font-weight:600;border:0;border-radius:10px;background:#2a2f3d;color:#fff}
-button.pri{background:#1240e0}
-.list{padding:0 10px 20px}
-.list div{display:flex;justify-content:space-between;align-items:center;padding:8px 4px;border-bottom:1px solid #222;font-family:ui-monospace,monospace}
-.list div button{flex:none;min-height:36px;padding:0 12px;background:#3a2323}
-.count{padding:0 12px;color:#aab}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mut:light-dark(#5b6275,#98a0b5);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d8ddea,#262e48);--blue:#1240e0;--ok:light-dark(#16794a,#3ccf86);--bad:light-dark(#c2261b,#ff6b5e);--cut:light-dark(#a35d00,#ffb347)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+.strip{background:var(--blue);color:#fff;padding:10px max(4vw,14px);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.strip h1{margin:0;font:600 24px/1.1 "Space Grotesk","IBM Plex Sans Thai",sans-serif}.strip span{font-size:13px;opacity:.9}
+.wrap{max-width:1100px;margin:0 auto;padding:12px max(3vw,12px) 60px}
+.tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:12px}
+.tabs a{flex:none;padding:10px 12px;text-decoration:none;color:var(--mut);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-2px;font-size:15px}
+.tabs a.cur{color:var(--blue);border-color:var(--blue)}.tabs a.soon{opacity:.45}
+.tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.t{background:var(--zone);border-radius:6px;padding:8px 10px}.t b{display:block;font:600 22px/1.1 "Space Grotesk",sans-serif}.t small{color:var(--mut);font-size:12.5px}
+.cam{position:relative;width:100%;height:46vh;max-height:420px;background:#000;border-radius:10px;overflow:hidden;display:none}
+.cam.on{display:block}.cam video{width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.75);border-radius:10px;transition:border-color .15s,box-shadow .15s}
+.frame.ok{border-color:#2bd17e;box-shadow:0 0 0 9999px rgba(43,209,126,.2)}.frame.bad{border-color:#ff5a4e;box-shadow:0 0 0 9999px rgba(255,90,78,.2)}
+.line{position:absolute;left:8%;right:8%;top:50%;height:2px;background:#ff5a4e;box-shadow:0 0 8px #ff5a4e}
+.cmsg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-weight:600;text-shadow:0 1px 3px #000;padding:0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button,select,input,textarea{font:inherit;font-size:16px}
+button{min-height:44px;padding:6px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ffb347;outline-offset:2px}
+.pri{background:var(--blue);color:#fff;border-color:var(--blue)}.okb{background:var(--ok);color:#fff;border-color:var(--ok)}.badb{background:var(--bad);color:#fff;border-color:var(--bad)}.cutb{background:var(--cut);color:#fff;border-color:var(--cut)}
+input,select,textarea{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.grow{flex:1 1 220px}
+.help{color:var(--mut);font-size:14px;margin:4px 0 10px}
+.grp{margin:16px 0 4px;padding:8px 12px;background:var(--zone);border-radius:6px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}.grp small{color:var(--mut);flex:1 1 280px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:start;padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:13px}
+td.sn{font-family:"Space Grotesk",monospace;overflow-wrap:anywhere}td button{min-height:36px;padding:3px 10px;font-size:13.5px}
+.pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:12.5px;white-space:nowrap;border:1px solid currentColor}
+.p-found{color:var(--ok)}.p-missing{color:var(--bad)}.p-none{color:var(--mut)}.p-cut{color:var(--cut)}.p-old{color:var(--mut);border-style:dashed}
+.note{font-size:13px;color:var(--mut)}.empty{padding:26px;text-align:center;color:var(--mut)}
+.card{border:2px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
+.tray{border:2px dashed var(--bad);border-radius:8px;padding:8px 12px;margin:8px 0}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:1}
+code{overflow-wrap:anywhere;font-size:13px}
+@media(max-width:600px){.tally{grid-template-columns:repeat(3,minmax(0,1fr))}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut)}.stack td:empty{display:none}}
 </style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<div class="cam"><video id="v" playsinline muted></video><div class="frame" id="f"></div><div class="line"></div><div class="msg" id="m">กด "เปิดกล้อง" แล้วเล็งบาร์โค้ดให้เส้นแดงพาดผ่าน · เขียว = อยู่ในรายการ CPN1 · แดง = ไม่อยู่</div></div>
-<div class="bar"><button class="pri" id="start">เปิดกล้อง</button><button id="torch" hidden>ไฟฉาย</button><button id="copy">คัดลอกทั้งหมด</button><button id="clear">ล้างรายการ</button></div>
-<div class="bar"><select id="lens" style="flex:1 1 100%;min-height:44px;font:inherit;border-radius:10px;background:#2a2f3d;color:#fff;border:0;padding:0 10px" hidden></select></div>
-<div class="count" id="c"></div>
-<div class="list" id="l"></div>
+<header class="strip"><h1>คลัง CPN</h1><span id="rnd"></span><span id="sync"></span></header>
+<main class="wrap">
+<nav class="tabs" id="tabs"><a href="#count">ตรวจนับ</a><a href="#cut">ตัดตามงาน</a><a href="#lost">หาไม่เจอ</a><a href="#extra">ของเกิน</a><a href="#import">นำเข้าเดือนใหม่</a><a href="#settings">ตั้งค่า</a><a class="soon" href="#soon">ตัดของ</a><a class="soon" href="#soon">รับของเข้า</a></nav>
+<section class="tally" id="tally"></section>
+<div id="view"></div>
+</main>
+<div class="toast" id="toast"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
-const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const H=new Set(["00d473a772039808", "028becbc617198b7", "040349105b3a92d9", "04459f16f35eef97", "05440bac74f8ef76", "05b0e26d6fcad3ba", "0707701e44072368", "079b8bf08fc2b757", "096a7dc5be1db842", "0a227e3aa9d355c9", "0a354bc2c11c8139", "0a4117c6af9e29c2", "0b7b36df88e1ae0b", "0d38cd4f3f627e0b", "0d69d4e19374e8cb", "0dfff1e5171dc0c1", "0e69907348f13241", "0f4458cf382663c3", "0f711f32d6f3d934", "104a369111668caf", "113968f35abc8ae0", "124640507ec5ea67", "1347e7ff086d6f81", "14d95e7a28e0ebc0", "15bbed9ee75229c8", "168ab0b498d01893", "171e6751868d8952", "174c47cab4560760", "1839bb684a95b9b8", "1962976163a1bce7", "1bc63bf305b293ba", "1e6d88e5fad8e72d", "1ea468ce1ee7c110", "2054eb27756df4c4", "205e0b1733dafff0", "214b9433dbaf5390", "22f734402d00727b", "23bfcf795789c332", "26a1787b1a85ac4f", "28eccd636ff47e78", "2ac695d94d4e6f47", "2ad4e063e92f1991", "2b6a1ff5d56501f6", "2e0b97c1c8a912ef", "2feb9d81424544c0", "3080d2231f73798b", "3191885ae0ab4bc9", "33049c482ca32596", "330f1379a8d217e5", "3337ba5862f7eb72", "33447b604d8a72ac", "34c4d68d7887e420", "36f7734d8acb856f", "384d16ba7bcff594", "39b1931e115ed3f9", "39f7dbd74eeed43c", "3bc5a95b06f8e479", "3c317af6ebaf5ee6", "3d24aee77c1f2748", "3e620bf1194afaad", "3f10078dc7f566c0", "425a64a9d16785da", "44ea4597c4cdd30e", "4516d1a5cf83f537", "47538042265fe246", "48a9a80defe7d3a2", "48c59cf2236a82c7", "492ca0a3dfaa77df", "495b0356ff912a9d", "4beec1bf0958e0a7", "4c0d79da586506a2", "4c50cb5107ee5bef", "4cdb0f9b1f8e8cb1", "4d26a65273bc6899", "507c7251f94be7fd", "50b8ac7db7a9881c", "50e907f50e21d772", "520ca39be6aeb1f2", "53536bd7b0de3550", "54351c32f4e9da24", "546f8df91a156513", "547c3f3257176345", "55e52aa7ee5f8034", "5791b3f07a22711d", "58532dced8f7369d", "58823eb5be3a90f8", "59079a87276f3e1f", "590c02f57a6d03f8", "6083f8b8a6a12ed7", "611c6a5dfd559af2", "61e0fa1da9629543", "61e4ccd5adf07e81", "62e3ce13193fa2fe", "6302f8aabb3071ad", "63af00ae524073a1", "63fc999632c89a9d", "65d99cc48c1f42f8", "66fb4f55eedcdfae", "67c9c39796113ab9", "67feb7518763b0cf", "6842baacbccff15e", "68e8524df626a836", "6a0aa601dacf690a", "6b867a78bb71162d", "6c1a78f5a62a58f0", "6c49dfcd17636a1b", "6c870eda492ac0ec", "6cd8c416978b0e97", "6cde7e77f94d502e", "6eddfb69d0e5d765", "7110ce31fdd9b7f2", "71e04a81d3163e0d", "7390e2ece7cd6ab8", "74504f6ec2c14f3d", "74f15a5c5ca469ac", "74fccb03353656a6", "75ac49d90be94d78", "77226cc2206ca5fe", "7797b812cde81201", "77f1c77430033294", "79ec1f734cd179fb", "7a3cee4127878c21", "7aa7d723d218d172", "7b1d18251b895c30", "7cd9c99a795c3fcc", "7f05c1344b779cc9", "7f0b9b91aeace269", "7f112df613330cdf", "7f400eb9166ddfb9", "7f724c5afd69425f", "7fb00b7051c60513", "7fdd4512a6315662", "802ec76f5de0c050", "8068920601983361", "813479c4a1e4b836", "819bbdf3c653e76f", "82f4ec5efc02a956", "83937b5746dc6b08", "8546882e374e19f3", "85515e6bb1c31a18", "86088cf9efb778f6", "871a2a9577fc039c", "8790db7057e20d5b", "87920fe4de3df23b", "882e1d90cf75ffe2", "8839d6cf27257533", "88558095f286b6ac", "886860730d0d9241", "88ff035ced591524", "8bbf8d372a605d02", "8c504bac4fea883d", "8f2463e21d58cdbc", "8ff289b03a177a06", "901152e699d09b3f", "909101365b2b3518", "917e1d74760f1552", "935c127958e482ba", "93931399fb7bccb6", "9448e9657886ef31", "951c7f96068a4399", "95276161ceb3f015", "962bf39e027754e1", "9650b7604191c8d5", "977def832899bf3e", "98a51152a6468177", "9a8e768cd6d26f23", "9b6768a43085b5e9", "9bd682ff63d7bf1b", "9bfaff081037f476", "9c12326efddbaf2e", "9c3c75874db0a272", "9e09949188488a2f", "9e1974cbcfa6817c", "9e99e4c792f6461c", "a165c7799635f2eb", "a268200a2663ae94", "a421a5462b347dec", "a5b6c312753b8d24", "a9062c4bafbaa003", "a933ee00252f727d", "a97ae35905e35b22", "aa48355140903832", "ac0312d8a323a546", "acc04a0dd3a24b7c", "adbb23c1883b9e23", "ae974b47d2677bbc", "aed1058a471cab96", "af2533628f2435ba", "af78fbd4123df309", "b03d48f4e16eb26d", "b0556ed4eeb48c05", "b0703098958c7917", "b127b554547af0ac", "b2e7f6250ef96a63", "b39995cf862f4290", "b4223fdc2099b37a", "b42d1ff4a7a8f58f", "b47ff81dfbd88c89", "b485ea1eab5454d6", "b5cb10fb14abbc22", "b5d3b9e4fc10cdde", "b68791a1ce02747f", "ba9ddf7129a22445", "bd3e2aa87e7ef610", "bd7527dae19230a8", "bf577c6ac37a01d0", "bfb1cdbee6f61431", "c00f37084554a16f", "c0f333afb660ed97", "c4ddc0fb7540d1ff", "c53fd8c6b3fd29d1", "c540be329a570ea3", "c60b6674f6c01579", "c8f19974a68dda0e", "c9acff39c9a64a32", "cb475da5d77d79e0", "cce31830adb9db94", "cd3a49df97038e60", "cf16d1f00ef2fd51", "cf8577fa3a4a3f36", "d00be7c6e33b6272", "d012840d66f856ff", "d02e20da42632848", "d02fb08905d73fe4", "d081a19df05a3ae8", "d3aed4335114bec5", "d4a6ef8c05c30246", "d4ff0cc4c5be7d65", "d5ab6a2e2eae8696", "d65f404680ba1fab", "d699615553ba9582", "d722f5ad719cd777", "d7b37c107ce10f46", "d8fbc9ba2840e54c", "da79cfcdc6b8e246", "dc66732adfb47cb7", "dcd0da297f781cc8", "dd08a74026d4b587", "ddb80daca408ae0e", "df69b5c1dd166e2d", "e0c6436f836b332b", "e0ca67e6bf3fe8ac", "e113bdf98c56a511", "e15af122070f6f2d", "e175000d6aaadcef", "e3ebd5b5f9f7a244", "e59a7e5897d63028", "e61afbb2fc08ec19", "e6ce63ca736c81e2", "e7b2cfaa157aea63", "e8b187ab3f4686d3", "e930274c7bd70b25", "ea55c59a716fbf99", "ea6015f51ea73675", "ec82e0645bbbdf53", "ec997fa12d31c53f", "ee1511f0d6b901b5", "ee53e46fb7650a28", "ee9d6699946212c9", "eef7ad29a3947d87", "f0918484c1f9d334", "f0f7a1512a5139db", "f1a3992e7f81ad18", "f335567ce8d92894", "f3c677b184f2e0da", "f411a70968e21ec0", "f712e1710936d332", "f777689b5c61314b", "f79c625de59dd301", "f7cbf896322bbdfd", "f85210ffb6f42901", "f970a27c03a8bba5", "fa573db468ab2da7", "fa9faa46450cf6d2", "fb6f8a93dad93d35", "fccec796dd8c14ac", "ffa44c39040f09a1"]);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)};
+let cfg=LS.get('cfg',{}),S={round:'',items:[],status:{},extras:[]},queue=LS.get('queue',[]),tray=LS.get('tray',[]),loaded=false,lastErr='';
+const k=s=>String(s).trim().toLowerCase();
 const norm=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0').replace(/[IL]/g,'1');
-async function inList(code){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('cpn1-2569'+norm(code)));return H.has([...new Uint8Array(b)].slice(0,8).map(x=>x.toString(16).padStart(2,'0')).join(''))}
-let list=[];try{list=JSON.parse(localStorage.getItem('scans2')||'[]')}catch(_){}
-const store=()=>{try{localStorage.setItem('scans2',JSON.stringify(list))}catch(_){}};
-function draw(){const n=list.filter(x=>x.ok).length;$('#c').textContent=`สแกนแล้ว ${list.length} รหัส · อยู่ในรายการ CPN1 ${n} · ไม่อยู่ ${list.length-n} (เก็บในมือถือเครื่องนี้)`;$('#l').innerHTML=list.slice().reverse().map(x=>`<div><span style="color:${x.ok?'var(--ok)':'var(--bad)'}">${x.ok?'✓':'✗'} ${esc(x.c)}</span><button data-d="${esc(x.c)}">ลบ</button></div>`).join('')}
-draw();
-let stream=null,det=null,zx=null,last='',lastT=0,busy=false;
-const v=$('#v'),cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});
-let actx=null;function beep(ok){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:500;g.gain.value=.15;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.09)}catch(_){}}
-async function hit(code){
-  const now=Date.now();if(code===last&&now-lastT<2500)return;last=code;lastT=now;
-  const ok=await inList(code);const f=$('#f');f.classList.remove('ok','bad');f.classList.add(ok?'ok':'bad');setTimeout(()=>f.classList.remove('ok','bad'),900);
-  navigator.vibrate&&navigator.vibrate(ok?80:[60,60,60]);beep(ok);
-  if(list.some(x=>x.c===code)){$('#m').textContent='สแกนซ้ำ: '+code;return}
-  list.push({c:code,ok});store();draw();$('#m').textContent=(ok?'อยู่ในรายการ: ':'ไม่อยู่ในรายการ CPN1: ')+code;
-}
-async function tick(){
-  if(!stream)return;
-  if(!busy&&v.readyState>=2){busy=true;
-    const W=v.videoWidth,H=v.videoHeight,bw=W*.84,bh=H*.24;cv.width=Math.round(bw);cv.height=Math.round(bh);
-    ctx.drawImage(v,W*.08,H*.38,bw,bh,0,0,cv.width,cv.height);
-    try{
-      if(det){const r=await det.detect(cv);if(r.length)hit(r[0].rawValue.trim())}
-      else{const Z=window.ZXing;const res=zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));hit(res.getText().trim())}
-    }catch(_){}
-    if(zx)zx.reset();busy=false}
-  requestAnimationFrame(()=>setTimeout(tick,90));
-}
-const isBack=d=>!/front|user|face|หน้า/i.test(d.label);
-async function backCams(){const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const b=ds.filter(isBack);return b.length?b:ds}
-async function open(id){
-  if(stream)stream.getTracks().forEach(t=>t.stop());
+let bySn={},byNorm={};
+const index=()=>{bySn={};byNorm={};for(const i of S.items){bySn[k(i.sn)]=i;byNorm[norm(i.sn)]=i}};
+const find=c=>bySn[k(c)]||byNorm[norm(c)];
+const st=i=>S.status[k(i.sn)]||{};
+const cur=i=>{const s=st(i);return s.round===S.round?s.st||'none':'none'};
+const old=i=>{const s=st(i);return s.round&&s.round!==S.round&&s.st?s:null};
+const job=i=>[i.wo&&'WO '+i.wo,i.so&&'SO '+i.so].filter(Boolean).join(' / ');
+const missing=i=>st(i).st==='missing';
+const needCut=i=>missing(i)&&i.res==='ติดตั้ง'&&!st(i).cut&&!st(i).nojob;
+const isLost=i=>missing(i)&&!st(i).cut&&(i.res!=='ติดตั้ง'||st(i).nojob);
+
+/* ---------- server ---------- */
+async function api(body){const r=await fetch(cfg.url,{method:'POST',body:JSON.stringify({pin:cfg.pin,...body})});const j=await r.json();if(j.error)throw j.error;return j}
+async function load(){if(!cfg.url)return;try{const r=await fetch(cfg.url+'?action=state&pin='+encodeURIComponent(cfg.pin));const j=await r.json();if(j.error)throw j.error;
+  S=j;for(const e of queue)apply(e);index();loaded=true;lastErr=''}catch(e){lastErr=String(e)}render()}
+function apply(e){if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
+  if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
+  const s={...(S.status[k(e.sn)]||{})};
+  if(e.action==='found'){s.st='found';delete s.cut;delete s.nojob}else if(e.action==='missing')s.st='missing';else if(e.action==='clear'){delete s.st;delete s.cut;delete s.nojob}
+  else if(e.action==='cut')s.cut=1;else if(e.action==='uncut')delete s.cut;else if(e.action==='nojob')s.nojob=1;else if(e.action==='unnojob')delete s.nojob;
+  s.round=S.round;s.time=e.time;s.by=e.by;S.status[k(e.sn)]=s}
+function act(sn,action){const e={sn,action,by:cfg.name||'',time:new Date().toISOString()};queue.push(e);LS.set('queue',queue);apply(e);render();flush()}
+let flushing=false;
+async function flush(){if(flushing||!queue.length||!cfg.url)return;flushing=true;const batch=queue.slice(0,50);
+  try{await api({action:'log',entries:batch});queue=queue.slice(batch.length);LS.set('queue',queue);lastErr=''}catch(e){lastErr='ส่งไม่ได้ (เก็บไว้ในเครื่อง จะส่งใหม่เอง)'}flushing=false;sync();if(queue.length&&!lastErr)flush()}
+setInterval(flush,5000);setInterval(()=>{if(!queue.length&&document.visibilityState==='visible')load()},30000);
+function sync(){$('#rnd').textContent=S.round?'รอบ '+S.round+' · CPN1 '+S.items.length+' รายการ':'';
+  $('#sync').textContent=!cfg.url?'ยังไม่ได้ตั้งค่า':lastErr?lastErr:queue.length?`รอส่ง ${queue.length} รายการ…`:loaded?'บันทึกลงชีตแล้ว':'กำลังโหลด…'}
+
+/* ---------- camera ---------- */
+let stream=null,det=null,zx=null,busy=false,last='',lastT=0,actx=null;
+const cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});
+function beep(ok){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:500;g.gain.value=.15;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.1)}catch(_){}}
+async function camOpen(id){if(stream)stream.getTracks().forEach(t=>t.stop());
   stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
-  const tr=stream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
+  const tr=stream.getVideoTracks()[0],caps=tr.getCapabilities?tr.getCapabilities():{};
   if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
-  v.srcObject=stream;await v.play();
-  const b=$('#torch');b.hidden=!caps.torch;let on=false;b.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{})};
-  return caps;
-}
-async function pickClosest(cams){
-  let best=null,bestMin=Infinity;
-  for(const c of cams){try{const caps=await open(c.deviceId);const m=caps.focusDistance&&caps.focusDistance.min;if(m!=null&&m<bestMin){bestMin=m;best=c.deviceId}}catch(_){}}
-  if(best)return best;
-  const pref=cams.find(c=>/triple|dual wide/i.test(c.label))||cams.find(c=>/dual/i.test(c.label))||cams.find(c=>/back camera$|camera2 0/i.test(c.label));
-  return (pref||cams[0]).deviceId;
-}
-function fillLens(cams,cur){const s=$('#lens');s.hidden=cams.length<2;s.innerHTML=cams.map((c,i)=>`<option value="${esc(c.deviceId)}">${esc(c.label||('กล้อง '+(i+1)))}</option>`).join('');s.value=cur}
-$('#lens').onchange=async e=>{try{await open(e.target.value);try{localStorage.setItem('lens',e.target.value)}catch(_){}$('#m').textContent='เปลี่ยนเลนส์แล้ว'}catch(err){$('#m').textContent='เปิดเลนส์นี้ไม่ได้'}};
-$('#start').onclick=async()=>{
-  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;$('#start').textContent='เปิดกล้อง';return}
-  try{await open(null)}catch(e){$('#m').textContent='เปิดกล้องไม่ได้: '+(e.name||e);return}
-  let cams=[];try{cams=await backCams()}catch(_){}
-  let id=null;try{id=localStorage.getItem('lens')}catch(_){}
-  if(!cams.some(c=>c.deviceId===id)&&cams.length>1){$('#m').textContent='กำลังหาเลนส์ที่โฟกัสใกล้ที่สุด…';id=await pickClosest(cams);try{localStorage.setItem('lens',id)}catch(_){}}
-  if(id&&cams.length>1){try{await open(id)}catch(_){await open(null)}}
-  fillLens(cams,id||'');
-  $('#start').textContent='ปิดกล้อง';$('#m').textContent='เล็งบาร์โค้ดให้เส้นแดงพาดผ่าน (เลือกเลนส์อื่นได้ที่เมนูด้านล่าง)';
-  if(!det&&'BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){det=null}}
-  if(!det&&!zx&&window.ZXing){const Z=window.ZXing;zx=new Z.MultiFormatReader();const hh=new Map();hh.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(hh)}
-  tick();
-};
-$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(list.map(x=>x.c).join('\n'));$('#m').textContent=`คัดลอก ${list.length} รหัสแล้ว ไปวางในหน้า CPN1`}catch(_){$('#m').textContent='คัดลอกไม่ได้'}};
-$('#clear').onclick=()=>{if(!list.length)return;if($('#clear').dataset.sure){list=[];store();draw();delete $('#clear').dataset.sure;$('#clear').textContent='ล้างรายการ'}else{$('#clear').dataset.sure=1;$('#clear').textContent='กดอีกครั้งเพื่อล้าง';setTimeout(()=>{delete $('#clear').dataset.sure;$('#clear').textContent='ล้างรายการ'},3000)}};
-$('#l').onclick=e=>{const b=e.target.closest('button[data-d]');if(b){list=list.filter(x=>x.c!==b.dataset.d);store();draw()}};
+  const v=$('#v');if(v){v.srcObject=stream;await v.play()}
+  const tb=$('#torch');if(tb){tb.hidden=!caps.torch;let on=false;tb.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{})}}
+  return caps}
+async function backCams(){const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const b=ds.filter(d=>!/front|user|face|หน้า/i.test(d.label));return b.length?b:ds}
+async function pickClosest(cams){let best=null,m=Infinity;for(const c of cams){try{const caps=await camOpen(c.deviceId);const f=caps.focusDistance&&caps.focusDistance.min;if(f!=null&&f<m){m=f;best=c.deviceId}}catch(_){}}
+  if(best)return best;const p=cams.find(c=>/triple|dual wide/i.test(c.label))||cams.find(c=>/dual/i.test(c.label))||cams[0];return p.deviceId}
+async function camStart(){
+  try{await camOpen(null)}catch(e){toast('เปิดกล้องไม่ได้: '+(e.name||e));return}
+  $('#cam').classList.add('on');$('#camb').textContent='ปิดกล้อง';
+  let cams=[];try{cams=await backCams()}catch(_){}let id=LS.get('lens',null);
+  if(cams.length>1&&!cams.some(c=>c.deviceId===id)){$('#cmsg').textContent='กำลังหาเลนส์ที่โฟกัสใกล้ที่สุด…';id=await pickClosest(cams);LS.set('lens',id)}
+  if(cams.length>1&&id){try{await camOpen(id)}catch(_){await camOpen(null)}}
+  const ls=$('#lens');ls.hidden=cams.length<2;ls.innerHTML=cams.map((c,i)=>`<option value="${esc(c.deviceId)}">${esc(c.label||'กล้อง '+(i+1))}</option>`).join('');ls.value=id||'';
+  $('#cmsg').textContent='เล็งบาร์โค้ดให้เส้นแดงพาดผ่าน';
+  if(!det&&'BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){}}
+  if(!det&&!zx&&window.ZXing){const Z=ZXing;zx=new Z.MultiFormatReader();const h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(h)}
+  tick()}
+function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;const c=$('#cam');if(c)c.classList.remove('on');const b=$('#camb');if(b)b.textContent='เปิดกล้องสแกน'}
+async function tick(){if(!stream)return;const v=$('#v');
+  if(v&&!busy&&v.readyState>=2){busy=true;const W=v.videoWidth,H=v.videoHeight,bw=W*.84,bh=H*.24;cv.width=Math.round(bw);cv.height=Math.round(bh);ctx.drawImage(v,W*.08,H*.38,bw,bh,0,0,cv.width,cv.height);
+    try{if(det){const r=await det.detect(cv);if(r.length)onCode(r[0].rawValue.trim())}else if(zx){const Z=ZXing;onCode(zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText().trim())}}catch(_){}
+    if(zx)zx.reset();busy=false}
+  requestAnimationFrame(()=>setTimeout(tick,90))}
+function flash(ok,msg){const f=$('#frame');if(f){f.classList.remove('ok','bad');f.classList.add(ok?'ok':'bad');setTimeout(()=>f.classList.remove('ok','bad'),900)}const m=$('#cmsg');if(m)m.textContent=msg;navigator.vibrate&&navigator.vibrate(ok?80:[60,60,60]);beep(ok)}
+function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-lastT<2500)return;last=code;lastT=now;
+  const it=find(code);
+  if(it){if(cur(it)!=='found')act(it.sn,'found');flash(true,'พบ: '+it.sn+' · '+it.name)}
+  else{if(!tray.includes(code)&&!S.extras.some(x=>k(x.sn)===k(code))){tray.unshift(code);LS.set('tray',tray)}flash(false,'ไม่อยู่ในรายการ: '+code);render()}}
+
+/* ---------- views ---------- */
+function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0;
+  for(const i of S.items){const x=cur(i);if(x!=='none')n++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i))c++;if(isLost(i))l++}
+  $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['หาไม่เจอ',l]].map(([a,b])=>`<div class="t"><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
+function pill(i){const s=st(i);if(s.cut)return'<span class="pill p-cut">ตัดแล้ว</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
+function btns(i,mode){const sn=esc(i.sn);
+  if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button>`;
+  if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>`;
+  if(mode==='lost')return`<button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button>${st(i).nojob?`<button data-a="unnojob" data-sn="${sn}">ส่งกลับไปตัด</button>`:''}`;
+  if(mode==='done')return`<button data-a="uncut" data-sn="${sn}">ยกเลิกตัด</button>`;return''}
+const table=(l,mode)=>l.length?`<table class="stack"><thead><tr><th>Serial</th><th>ชื่อ</th><th>สถานะ</th><th>ผลจาก CRM</th><th>STRF / งาน</th><th></th></tr></thead><tbody>${l.map(i=>`<tr><td class="sn">${esc(i.sn)}</td><td>${esc(i.name)}</td><td>${pill(i)}</td><td>${esc(i.res||'ยังไม่เช็ค')}<div class="note">${esc(i.why)}</div></td><td>${esc(i.strf||'-')}<div class="note">${esc(job(i))}</div></td><td><div class="row" style="margin:0">${btns(i,mode)}</div></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ไม่มีรายการ</div>';
+const tsv=l=>['Serial\tชื่อสินค้า\tสถานะ\tผล\tSTRF\tWO\tSO\tDescription',...l.map(i=>[i.sn,i.name,st(i).cut?'ตัดแล้ว':st(i).st||'',i.res,i.strf,i.wo,i.so,(i.desc||'').replace(/\s+/g,' ')].join('\t'))].join('\n');
+let lists={},filt={q:'',s:'all'};
+
+function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
+  document.querySelectorAll('#tabs a').forEach(a=>a.classList.toggle('cur',a.hash==='#'+tab));
+  if(tab!=='count'&&stream)camStop();
+  if(!cfg.url&&tab!=='settings'){location.hash='#settings';return}
+  const v=$('#view');
+  if(tab==='count'){
+    if(!$('#cam')){v.innerHTML=`<div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+      <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
+      <form class="row" id="manf"><input class="grow" id="man" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">ตกลง</button></form>
+      <div id="trayv"></div><div class="row"><input class="grow" id="q" placeholder="ค้นหา Serial ชื่อ STRF WO"><select id="s"><option value="all">ทั้งหมด</option><option value="none">ยังไม่ตรวจรอบนี้</option><option value="found">พบ</option><option value="missing">ไม่พบ</option></select></div><div id="list"></div>`;
+      $('#camb').onclick=()=>stream?camStop():camStart();
+      $('#lens').onchange=async e=>{try{await camOpen(e.target.value);LS.set('lens',e.target.value)}catch(_){toast('เปิดเลนส์นี้ไม่ได้')}};
+      $('#manf').onsubmit=e=>{e.preventDefault();const c=$('#man').value.trim();$('#man').value='';if(c){last='';onCode(c)}};
+      $('#q').value=filt.q;$('#s').value=filt.s;
+      $('#q').oninput=e=>{filt.q=e.target.value;clearTimeout(render.h);render.h=setTimeout(render,250)};$('#s').onchange=e=>{filt.s=e.target.value;render()};}
+    $('#trayv').innerHTML=tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'';
+    const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none':st(i).st===filt.s))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
+    const g={};for(const i of l)(g[i.name]=g[i.name]||[]).push(i);
+    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?Object.entries(g).map(([n,a])=>`<div class="grp"><b>${esc(n)}</b><span>${a.filter(i=>cur(i)==='found').length}/${a.length} พบรอบนี้</span></div>${table(a,'count')}`).join(''):'<div class="empty">ไม่มีรายการ</div>';
+    return}
+  if(tab==='cut'){const need=S.items.filter(needCut),done=S.items.filter(i=>st(i).cut),g={};for(const i of need){const kk=job(i)||i.strf||'ไม่มี STRF';(g[kk]=g[kk]||[]).push(i)}lists.cut=[...need,...done];
+    v.innerHTML=`<p class="help">ของที่ "ไม่พบ" และ CRM บอกว่านำไปติดตั้งแล้ว รวมตามงาน เปิด Work ตัดของแล้วกด "ตัดแล้ว" ถ้าหางานไม่ได้กด "ไม่มีงานให้ตัด"</p><div class="row"><button data-x="cut">คัดลอกไปวางใน Excel</button></div>`+
+    (need.length?Object.entries(g).map(([kk,a])=>`<div class="grp"><b>${esc(kk)}</b><span>${a.length} ชิ้น</span><small>${esc(a[0].desc)}</small><button class="cutb" data-a="cutall" data-sns="${esc(a.map(i=>i.sn).join('\n'))}">ตัดแล้วทั้งกลุ่ม</button></div>${table(a,'cut')}`).join(''):'<div class="empty">ยังไม่มีของที่ต้องตัด</div>')+(done.length?`<h3>ตัดแล้ว (${done.length})</h3>${table(done,'done')}`:'');return}
+  if(tab==='lost'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
+  if(tab==='extra'){v.innerHTML=`<p class="help">Serial ที่เจอในคลังแต่ไม่อยู่ในรายการรอบนี้</p>`+(S.extras.length?`<table class="stack"><thead><tr><th>Serial</th><th>เวลา</th><th>โดย</th><th></th></tr></thead><tbody>${S.extras.map(x=>`<tr><td class="sn">${esc(x.sn)}</td><td>${esc(new Date(x.time).toLocaleString('th-TH'))}</td><td>${esc(x.by)}</td><td><button data-a="delextra" data-sn="${esc(x.sn)}">ลบ</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ยังไม่มี</div>');return}
+  if(tab==='import'){v.innerHTML=`<p class="help">เลือกไฟล์ตารางตรวจนับเดือนใหม่ (.xlsx) แอปจะดึงชีต ZASS เฉพาะคลังที่กำหนด แล้วสร้างรอบใหม่ ผลตรวจและผล CRM ของ Serial เดิมจะยกมาให้</p>
+    <div class="row"><input type="file" id="xf" accept=".xlsx,.xls" class="grow"></div><div class="row"><label>คลัง <input id="xwh" value="CPN1" size="6"></label><label>ชื่อรอบ <input id="xr" size="10" placeholder="เช่น 2570-01"></label></div><div id="xp"></div>`;
+    $('#xf').onchange=readX;return}
+  if(tab==='settings'){const bm=`javascript:(()=>{const s=document.createElement('script');s.src='${location.origin+location.pathname.replace(/[^/]*$/,'')}enrich.js?'+Date.now();document.body.appendChild(s)})()`;
+    v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>
+    <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
+    <p><a href="${esc(bm)}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็ค CRM → ชีต</a></p><details><summary class="note">หรือคัดลอกโค้ดไปสร้างบุ๊กมาร์กเอง</summary><code>${esc(bm)}</code></details>`;
+    $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
+  v.innerHTML='<div class="empty">ส่วนตัดของและรับของเข้าจะเพิ่มหลังจากคุณสอนขั้นตอน</div>'}
+
+let xItems=null,xFile='';
+async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#xp').innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';
+  if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+  const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets['ZASS'];if(!ws){$('#xp').innerHTML='<div class="note">ไม่เจอชีต ZASS ในไฟล์นี้</div>';return}
+  const wh=$('#xwh').value.trim();const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
+  xItems=rows.filter(r=>String(r[1]).trim()===wh&&String(r[6]).trim()).map(r=>({no:String(r[0]),wh,sap:String(r[2]),crm:String(r[3]),name:String(r[4]),unit:String(r[5]),sn:String(r[6]).trim(),asset:String(r[7])}));
+  const m=f.name.match(/(\d{1,2})-(\d{1,2})-(\d{2})/);if(!$('#xr').value&&m)$('#xr').value='25'+m[3]+'-'+m[2].padStart(2,'0');
+  $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button></div></div>`;
+  $('#xgo').onclick=async()=>{const r=$('#xr').value.trim();if(!r){toast('ใส่ชื่อรอบก่อน');return}$('#xgo').disabled=true;$('#xgo').textContent='กำลังนำเข้า…';
+    try{const j=await api({action:'import',round:r,file:xFile,items:xItems});
+      $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว (ใช้ปุ่มบุ๊กมาร์กในหน้าตั้งค่า)</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
+    catch(err){toast('นำเข้าไม่สำเร็จ: '+err);$('#xgo').disabled=false;$('#xgo').textContent='นำเข้าเป็นรอบใหม่'}}}
+
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  const a=b.dataset.a,sn=b.dataset.sn;
+  if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
+  if(a)act(sn,a);
+  if(b.dataset.t){const c=b.dataset.c;tray=tray.filter(x=>x!==c);LS.set('tray',tray);if(b.dataset.t==='add')act(c,'extra');render()}
+  if(b.dataset.x){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
+addEventListener('hashchange',render);
+addEventListener('online',flush);
+render();load();
 }
 </script>
 </body>
