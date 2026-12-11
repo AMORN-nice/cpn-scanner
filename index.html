@@ -28,6 +28,7 @@ button.pri{background:#1240e0}
 <body>
 <div class="cam"><video id="v" playsinline muted></video><div class="frame" id="f"></div><div class="line"></div><div class="msg" id="m">กด "เปิดกล้อง" แล้วเล็งบาร์โค้ดให้เส้นแดงพาดผ่าน · เขียว = อยู่ในรายการ CPN1 · แดง = ไม่อยู่</div></div>
 <div class="bar"><button class="pri" id="start">เปิดกล้อง</button><button id="torch" hidden>ไฟฉาย</button><button id="copy">คัดลอกทั้งหมด</button><button id="clear">ล้างรายการ</button></div>
+<div class="bar"><select id="lens" style="flex:1 1 100%;min-height:44px;font:inherit;border-radius:10px;background:#2a2f3d;color:#fff;border:0;padding:0 10px" hidden></select></div>
 <div class="count" id="c"></div>
 <div class="list" id="l"></div>
 <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
@@ -64,15 +65,37 @@ async function tick(){
     if(zx)zx.reset();busy=false}
   requestAnimationFrame(()=>setTimeout(tick,90));
 }
+const isBack=d=>!/front|user|face|หน้า/i.test(d.label);
+async function backCams(){const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const b=ds.filter(isBack);return b.length?b:ds}
+async function open(id){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({video:id?{deviceId:{exact:id},width:{ideal:1920},height:{ideal:1080}}:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false});
+  const tr=stream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
+  if(caps.focusMode&&caps.focusMode.includes('continuous'))tr.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+  v.srcObject=stream;await v.play();
+  const b=$('#torch');b.hidden=!caps.torch;let on=false;b.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{})};
+  return caps;
+}
+async function pickClosest(cams){
+  let best=null,bestMin=Infinity;
+  for(const c of cams){try{const caps=await open(c.deviceId);const m=caps.focusDistance&&caps.focusDistance.min;if(m!=null&&m<bestMin){bestMin=m;best=c.deviceId}}catch(_){}}
+  if(best)return best;
+  const pref=cams.find(c=>/triple|dual wide/i.test(c.label))||cams.find(c=>/dual/i.test(c.label))||cams.find(c=>/back camera$|camera2 0/i.test(c.label));
+  return (pref||cams[0]).deviceId;
+}
+function fillLens(cams,cur){const s=$('#lens');s.hidden=cams.length<2;s.innerHTML=cams.map((c,i)=>`<option value="${esc(c.deviceId)}">${esc(c.label||('กล้อง '+(i+1)))}</option>`).join('');s.value=cur}
+$('#lens').onchange=async e=>{try{await open(e.target.value);try{localStorage.setItem('lens',e.target.value)}catch(_){}$('#m').textContent='เปลี่ยนเลนส์แล้ว'}catch(err){$('#m').textContent='เปิดเลนส์นี้ไม่ได้'}};
 $('#start').onclick=async()=>{
   if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;$('#start').textContent='เปิดกล้อง';return}
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
-  catch(e){$('#m').textContent='เปิดกล้องไม่ได้: '+(e.name||e);return}
-  v.srcObject=stream;await v.play();$('#start').textContent='ปิดกล้อง';$('#m').textContent='เล็งบาร์โค้ดให้เส้นแดงพาดผ่าน';
-  if('BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){det=null}}
-  if(!det&&window.ZXing){const Z=window.ZXing;zx=new Z.MultiFormatReader();const h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(h)}
-  const tr=stream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
-  if(caps.torch){const b=$('#torch');b.hidden=false;let on=false;b.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{})}}
+  try{await open(null)}catch(e){$('#m').textContent='เปิดกล้องไม่ได้: '+(e.name||e);return}
+  let cams=[];try{cams=await backCams()}catch(_){}
+  let id=null;try{id=localStorage.getItem('lens')}catch(_){}
+  if(!cams.some(c=>c.deviceId===id)&&cams.length>1){$('#m').textContent='กำลังหาเลนส์ที่โฟกัสใกล้ที่สุด…';id=await pickClosest(cams);try{localStorage.setItem('lens',id)}catch(_){}}
+  if(id&&cams.length>1){try{await open(id)}catch(_){await open(null)}}
+  fillLens(cams,id||'');
+  $('#start').textContent='ปิดกล้อง';$('#m').textContent='เล็งบาร์โค้ดให้เส้นแดงพาดผ่าน (เลือกเลนส์อื่นได้ที่เมนูด้านล่าง)';
+  if(!det&&'BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){det=null}}
+  if(!det&&!zx&&window.ZXing){const Z=window.ZXing;zx=new Z.MultiFormatReader();const hh=new Map();hh.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(hh)}
   tick();
 };
 $('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(list.map(x=>x.c).join('\n'));$('#m').textContent=`คัดลอก ${list.length} รหัสแล้ว ไปวางในหน้า CPN1`}catch(_){$('#m').textContent='คัดลอกไม่ได้'}};
