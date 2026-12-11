@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สแกน Serial</title>
+<style>
+:root{--ok:#2bd17e;--bad:#ff5a4e}
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font:16px/1.5 system-ui,"Noto Sans Thai",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+.cam{position:relative;width:100%;height:58vh;overflow:hidden;background:#111}
+video{width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:8%;right:8%;top:38%;height:24%;border:3px solid rgba(255,255,255,.7);border-radius:10px;transition:border-color .15s,box-shadow .15s}
+.frame.ok{border-color:var(--ok);box-shadow:0 0 0 9999px rgba(43,209,126,.18)}
+.line{position:absolute;left:8%;right:8%;top:50%;height:2px;background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.frame.bad{border-color:var(--bad);box-shadow:0 0 0 9999px rgba(255,90,78,.2)}
+.frame.ok+.line{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.msg{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-weight:600;text-shadow:0 1px 3px #000}
+.bar{display:flex;gap:8px;padding:10px;flex-wrap:wrap}
+button{flex:1 1 30%;min-height:48px;font:inherit;font-weight:600;border:0;border-radius:10px;background:#2a2f3d;color:#fff}
+button.pri{background:#1240e0}
+.list{padding:0 10px 20px}
+.list div{display:flex;justify-content:space-between;align-items:center;padding:8px 4px;border-bottom:1px solid #222;font-family:ui-monospace,monospace}
+.list div button{flex:none;min-height:36px;padding:0 12px;background:#3a2323}
+.count{padding:0 12px;color:#aab}
+</style>
+</head>
+<body>
+<div class="cam"><video id="v" playsinline muted></video><div class="frame" id="f"></div><div class="line"></div><div class="msg" id="m">กด "เปิดกล้อง" แล้วเล็งบาร์โค้ดให้เส้นแดงพาดผ่าน · เขียว = อยู่ในรายการ CPN1 · แดง = ไม่อยู่</div></div>
+<div class="bar"><button class="pri" id="start">เปิดกล้อง</button><button id="torch" hidden>ไฟฉาย</button><button id="copy">คัดลอกทั้งหมด</button><button id="clear">ล้างรายการ</button></div>
+<div class="count" id="c"></div>
+<div class="list" id="l"></div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const H=new Set(["00d473a772039808", "028becbc617198b7", "040349105b3a92d9", "04459f16f35eef97", "05440bac74f8ef76", "05b0e26d6fcad3ba", "0707701e44072368", "079b8bf08fc2b757", "096a7dc5be1db842", "0a227e3aa9d355c9", "0a354bc2c11c8139", "0a4117c6af9e29c2", "0b7b36df88e1ae0b", "0d38cd4f3f627e0b", "0d69d4e19374e8cb", "0dfff1e5171dc0c1", "0e69907348f13241", "0f4458cf382663c3", "0f711f32d6f3d934", "104a369111668caf", "113968f35abc8ae0", "124640507ec5ea67", "1347e7ff086d6f81", "14d95e7a28e0ebc0", "15bbed9ee75229c8", "168ab0b498d01893", "171e6751868d8952", "174c47cab4560760", "1839bb684a95b9b8", "1962976163a1bce7", "1bc63bf305b293ba", "1e6d88e5fad8e72d", "1ea468ce1ee7c110", "2054eb27756df4c4", "205e0b1733dafff0", "214b9433dbaf5390", "22f734402d00727b", "23bfcf795789c332", "26a1787b1a85ac4f", "28eccd636ff47e78", "2ac695d94d4e6f47", "2ad4e063e92f1991", "2b6a1ff5d56501f6", "2e0b97c1c8a912ef", "2feb9d81424544c0", "3080d2231f73798b", "3191885ae0ab4bc9", "33049c482ca32596", "330f1379a8d217e5", "3337ba5862f7eb72", "33447b604d8a72ac", "34c4d68d7887e420", "36f7734d8acb856f", "384d16ba7bcff594", "39b1931e115ed3f9", "39f7dbd74eeed43c", "3bc5a95b06f8e479", "3c317af6ebaf5ee6", "3d24aee77c1f2748", "3e620bf1194afaad", "3f10078dc7f566c0", "425a64a9d16785da", "44ea4597c4cdd30e", "4516d1a5cf83f537", "47538042265fe246", "48a9a80defe7d3a2", "48c59cf2236a82c7", "492ca0a3dfaa77df", "495b0356ff912a9d", "4beec1bf0958e0a7", "4c0d79da586506a2", "4c50cb5107ee5bef", "4cdb0f9b1f8e8cb1", "4d26a65273bc6899", "507c7251f94be7fd", "50b8ac7db7a9881c", "50e907f50e21d772", "520ca39be6aeb1f2", "53536bd7b0de3550", "54351c32f4e9da24", "546f8df91a156513", "547c3f3257176345", "55e52aa7ee5f8034", "5791b3f07a22711d", "58532dced8f7369d", "58823eb5be3a90f8", "59079a87276f3e1f", "590c02f57a6d03f8", "6083f8b8a6a12ed7", "611c6a5dfd559af2", "61e0fa1da9629543", "61e4ccd5adf07e81", "62e3ce13193fa2fe", "6302f8aabb3071ad", "63af00ae524073a1", "63fc999632c89a9d", "65d99cc48c1f42f8", "66fb4f55eedcdfae", "67c9c39796113ab9", "67feb7518763b0cf", "6842baacbccff15e", "68e8524df626a836", "6a0aa601dacf690a", "6b867a78bb71162d", "6c1a78f5a62a58f0", "6c49dfcd17636a1b", "6c870eda492ac0ec", "6cd8c416978b0e97", "6cde7e77f94d502e", "6eddfb69d0e5d765", "7110ce31fdd9b7f2", "71e04a81d3163e0d", "7390e2ece7cd6ab8", "74504f6ec2c14f3d", "74f15a5c5ca469ac", "74fccb03353656a6", "75ac49d90be94d78", "77226cc2206ca5fe", "7797b812cde81201", "77f1c77430033294", "79ec1f734cd179fb", "7a3cee4127878c21", "7aa7d723d218d172", "7b1d18251b895c30", "7cd9c99a795c3fcc", "7f05c1344b779cc9", "7f0b9b91aeace269", "7f112df613330cdf", "7f400eb9166ddfb9", "7f724c5afd69425f", "7fb00b7051c60513", "7fdd4512a6315662", "802ec76f5de0c050", "8068920601983361", "813479c4a1e4b836", "819bbdf3c653e76f", "82f4ec5efc02a956", "83937b5746dc6b08", "8546882e374e19f3", "85515e6bb1c31a18", "86088cf9efb778f6", "871a2a9577fc039c", "8790db7057e20d5b", "87920fe4de3df23b", "882e1d90cf75ffe2", "8839d6cf27257533", "88558095f286b6ac", "886860730d0d9241", "88ff035ced591524", "8bbf8d372a605d02", "8c504bac4fea883d", "8f2463e21d58cdbc", "8ff289b03a177a06", "901152e699d09b3f", "909101365b2b3518", "917e1d74760f1552", "935c127958e482ba", "93931399fb7bccb6", "9448e9657886ef31", "951c7f96068a4399", "95276161ceb3f015", "962bf39e027754e1", "9650b7604191c8d5", "977def832899bf3e", "98a51152a6468177", "9a8e768cd6d26f23", "9b6768a43085b5e9", "9bd682ff63d7bf1b", "9bfaff081037f476", "9c12326efddbaf2e", "9c3c75874db0a272", "9e09949188488a2f", "9e1974cbcfa6817c", "9e99e4c792f6461c", "a165c7799635f2eb", "a268200a2663ae94", "a421a5462b347dec", "a5b6c312753b8d24", "a9062c4bafbaa003", "a933ee00252f727d", "a97ae35905e35b22", "aa48355140903832", "ac0312d8a323a546", "acc04a0dd3a24b7c", "adbb23c1883b9e23", "ae974b47d2677bbc", "aed1058a471cab96", "af2533628f2435ba", "af78fbd4123df309", "b03d48f4e16eb26d", "b0556ed4eeb48c05", "b0703098958c7917", "b127b554547af0ac", "b2e7f6250ef96a63", "b39995cf862f4290", "b4223fdc2099b37a", "b42d1ff4a7a8f58f", "b47ff81dfbd88c89", "b485ea1eab5454d6", "b5cb10fb14abbc22", "b5d3b9e4fc10cdde", "b68791a1ce02747f", "ba9ddf7129a22445", "bd3e2aa87e7ef610", "bd7527dae19230a8", "bf577c6ac37a01d0", "bfb1cdbee6f61431", "c00f37084554a16f", "c0f333afb660ed97", "c4ddc0fb7540d1ff", "c53fd8c6b3fd29d1", "c540be329a570ea3", "c60b6674f6c01579", "c8f19974a68dda0e", "c9acff39c9a64a32", "cb475da5d77d79e0", "cce31830adb9db94", "cd3a49df97038e60", "cf16d1f00ef2fd51", "cf8577fa3a4a3f36", "d00be7c6e33b6272", "d012840d66f856ff", "d02e20da42632848", "d02fb08905d73fe4", "d081a19df05a3ae8", "d3aed4335114bec5", "d4a6ef8c05c30246", "d4ff0cc4c5be7d65", "d5ab6a2e2eae8696", "d65f404680ba1fab", "d699615553ba9582", "d722f5ad719cd777", "d7b37c107ce10f46", "d8fbc9ba2840e54c", "da79cfcdc6b8e246", "dc66732adfb47cb7", "dcd0da297f781cc8", "dd08a74026d4b587", "ddb80daca408ae0e", "df69b5c1dd166e2d", "e0c6436f836b332b", "e0ca67e6bf3fe8ac", "e113bdf98c56a511", "e15af122070f6f2d", "e175000d6aaadcef", "e3ebd5b5f9f7a244", "e59a7e5897d63028", "e61afbb2fc08ec19", "e6ce63ca736c81e2", "e7b2cfaa157aea63", "e8b187ab3f4686d3", "e930274c7bd70b25", "ea55c59a716fbf99", "ea6015f51ea73675", "ec82e0645bbbdf53", "ec997fa12d31c53f", "ee1511f0d6b901b5", "ee53e46fb7650a28", "ee9d6699946212c9", "eef7ad29a3947d87", "f0918484c1f9d334", "f0f7a1512a5139db", "f1a3992e7f81ad18", "f335567ce8d92894", "f3c677b184f2e0da", "f411a70968e21ec0", "f712e1710936d332", "f777689b5c61314b", "f79c625de59dd301", "f7cbf896322bbdfd", "f85210ffb6f42901", "f970a27c03a8bba5", "fa573db468ab2da7", "fa9faa46450cf6d2", "fb6f8a93dad93d35", "fccec796dd8c14ac", "ffa44c39040f09a1"]);
+const norm=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0').replace(/[IL]/g,'1');
+async function inList(code){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('cpn1-2569'+norm(code)));return H.has([...new Uint8Array(b)].slice(0,8).map(x=>x.toString(16).padStart(2,'0')).join(''))}
+let list=[];try{list=JSON.parse(localStorage.getItem('scans2')||'[]')}catch(_){}
+const store=()=>{try{localStorage.setItem('scans2',JSON.stringify(list))}catch(_){}};
+function draw(){const n=list.filter(x=>x.ok).length;$('#c').textContent=`สแกนแล้ว ${list.length} รหัส · อยู่ในรายการ CPN1 ${n} · ไม่อยู่ ${list.length-n} (เก็บในมือถือเครื่องนี้)`;$('#l').innerHTML=list.slice().reverse().map(x=>`<div><span style="color:${x.ok?'var(--ok)':'var(--bad)'}">${x.ok?'✓':'✗'} ${esc(x.c)}</span><button data-d="${esc(x.c)}">ลบ</button></div>`).join('')}
+draw();
+let stream=null,det=null,zx=null,last='',lastT=0,busy=false;
+const v=$('#v'),cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});
+let actx=null;function beep(ok){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=ok?1800:500;g.gain.value=.15;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.09)}catch(_){}}
+async function hit(code){
+  const now=Date.now();if(code===last&&now-lastT<2500)return;last=code;lastT=now;
+  const ok=await inList(code);const f=$('#f');f.classList.remove('ok','bad');f.classList.add(ok?'ok':'bad');setTimeout(()=>f.classList.remove('ok','bad'),900);
+  navigator.vibrate&&navigator.vibrate(ok?80:[60,60,60]);beep(ok);
+  if(list.some(x=>x.c===code)){$('#m').textContent='สแกนซ้ำ: '+code;return}
+  list.push({c:code,ok});store();draw();$('#m').textContent=(ok?'อยู่ในรายการ: ':'ไม่อยู่ในรายการ CPN1: ')+code;
+}
+async function tick(){
+  if(!stream)return;
+  if(!busy&&v.readyState>=2){busy=true;
+    const W=v.videoWidth,H=v.videoHeight,bw=W*.84,bh=H*.24;cv.width=Math.round(bw);cv.height=Math.round(bh);
+    ctx.drawImage(v,W*.08,H*.38,bw,bh,0,0,cv.width,cv.height);
+    try{
+      if(det){const r=await det.detect(cv);if(r.length)hit(r[0].rawValue.trim())}
+      else{const Z=window.ZXing;const res=zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));hit(res.getText().trim())}
+    }catch(_){}
+    if(zx)zx.reset();busy=false}
+  requestAnimationFrame(()=>setTimeout(tick,90));
+}
+$('#start').onclick=async()=>{
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;$('#start').textContent='เปิดกล้อง';return}
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}},audio:false})}
+  catch(e){$('#m').textContent='เปิดกล้องไม่ได้: '+(e.name||e);return}
+  v.srcObject=stream;await v.play();$('#start').textContent='ปิดกล้อง';$('#m').textContent='เล็งบาร์โค้ดให้เส้นแดงพาดผ่าน';
+  if('BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){det=null}}
+  if(!det&&window.ZXing){const Z=window.ZXing;zx=new Z.MultiFormatReader();const h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(h)}
+  const tr=stream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
+  if(caps.torch){const b=$('#torch');b.hidden=false;let on=false;b.onclick=()=>{on=!on;tr.applyConstraints({advanced:[{torch:on}]}).catch(()=>{})}}
+  tick();
+};
+$('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(list.map(x=>x.c).join('\n'));$('#m').textContent=`คัดลอก ${list.length} รหัสแล้ว ไปวางในหน้า CPN1`}catch(_){$('#m').textContent='คัดลอกไม่ได้'}};
+$('#clear').onclick=()=>{if(!list.length)return;if($('#clear').dataset.sure){list=[];store();draw();delete $('#clear').dataset.sure;$('#clear').textContent='ล้างรายการ'}else{$('#clear').dataset.sure=1;$('#clear').textContent='กดอีกครั้งเพื่อล้าง';setTimeout(()=>{delete $('#clear').dataset.sure;$('#clear').textContent='ล้างรายการ'},3000)}};
+$('#l').onclick=e=>{const b=e.target.closest('button[data-d]');if(b){list=list.filter(x=>x.c!==b.dataset.d);store();draw()}};
+}
+</script>
+</body>
+</html>
