@@ -196,12 +196,12 @@ function takeCookies_(j, resp) {
   sc.forEach(c => { const m = String(c).match(/^\s*([^=;\s]+)=([^;]*)/); if (m) { if (/deleted|^$/.test(m[2])) delete j[m[1]]; else j[m[1]] = m[2]; } });
 }
 const isLogin_ = r => /zurmo\/default\/login/.test(r.url) || /LoginForm\[username\]/.test(r.body);
-/* one request, following redirects by hand so cookies are kept */
+/* one request, following redirects by hand so cookies are kept. CRM needs a Referer: without one, create forms redirect to the list (checked 2026-12-11) */
 function rawReq_(path, opt) {
   opt = opt || {};
   const j = jar_(); let url = /^https?:/.test(path) ? path : crmBase_() + path, method = opt.method || 'get', payload = opt.payload, resp;
   for (let hop = 0; hop < 6; hop++) {
-    const o = { method: method, followRedirects: false, muteHttpExceptions: true, headers: { Cookie: cookieHeader_(j), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } };
+    const o = { method: method, followRedirects: false, muteHttpExceptions: true, headers: { Cookie: cookieHeader_(j), Referer: opt.referer || (payload != null ? url : crmBase_() + CRM_A + '/'), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } };
     if (payload != null) { o.payload = payload; o.contentType = 'application/x-www-form-urlencoded; charset=UTF-8'; }
     resp = UrlFetchApp.fetch(url, o);
     takeCookies_(j, resp);
