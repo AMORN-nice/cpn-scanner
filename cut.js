@@ -70,18 +70,41 @@
     if (!d.body.innerText.includes(wo)) throw 'เปิด ' + wo + ' ใน CRM ไม่เจอ';
     const strfs = [...d.querySelectorAll('table.items a[href*="stockTransfers/default/details"]')].map(a => ({ name: a.textContent.trim(), id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1] })).filter(x => /^STRF-/.test(x.name));
     const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === 'Customer');
-    return { id, strfs, customer: th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : '' };
+    const so = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === 'Service Order');
+    return { id, strfs, customer: th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : '', so: so && so.nextElementSibling ? so.nextElementSibling.textContent.trim() : '' };
   };
   const strfPage = async id => {
     const d = await get(`${A}/stockTransfers/default/details?id=${id}`);
     const cell = n => { const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === n); return th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : ''; };
     const box = [...d.querySelectorAll('table')].find(t => /Supplied/.test(t.innerText) && /Serial/.test(t.innerText));
     const sns = box ? [...box.querySelectorAll('tbody tr')].map(r => { const c = r.querySelectorAll('td'); return c.length > 5 ? c[5].textContent.trim() : ''; }).filter(Boolean) : [];
-    return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), wo: cell('Workorder'), sns };
+    const by = (d.body.textContent.replace(/\u00a0/g, ' ').match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
+    return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), to: cell('To Location'), wo: cell('Workorder'), site: cell('Site'), by: by.trim(), sns };
   };
   /* newest STRFs in the whole system (list is newest first); the WO's own box pages at 10, so it can't be used to spot the new one */
-  const latestStrfs = async () => { const d = await get(`${A}/stockTransfers/default/list`);
+  /* the list keeps the last search in the session (sync.js searches it), so always clear the search */
+  const listPage = async n => get(`${A}/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=${n > 1 ? '&StockTransfer_page=' + n : ''}`);
+  const latestStrfs = async () => { const d = await listPage(1);
     return [...d.querySelectorAll('table.items a[href*="stockTransfers/default/details"]')].map(a => ({ name: a.textContent.trim(), id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1] })).filter(x => /^STRF-/.test(x.name)); };
+  /* who is logged in: only STRFs created by this user may be touched */
+  let ME = '';
+  const me = async () => { if (!ME) { const d = await get(`${A}/users/default/profile`); const t = [...d.querySelectorAll('h2')].flatMap(h => [...h.childNodes]).find(n => n.nodeType === 3 && /\S/.test(n.textContent));
+    ME = t ? t.textContent.trim() : ''; if (!ME) throw 'อ่านชื่อผู้ล็อกอินไม่ได้'; } return ME; };
+  const OPEN = ['Initial', 'Pending Checks'];
+  /* newest open STRF from CPN1 that this user created and that matches the job: always reuse it instead of opening another */
+  const findOpen = async match => {
+    const who = await me();
+    for (let n = 1; n <= 5; n++) {
+      const d = await listPage(n);
+      for (const r of d.querySelectorAll('table.items tbody tr')) {
+        const td = [...r.querySelectorAll('td')].map(x => x.textContent.trim()), a = r.querySelector('a[href*="stockTransfers/default/details"]');
+        if (!a || !OPEN.includes(td[2]) || td[3] !== ID.from[1]) continue;
+        const id = (a.getAttribute('href').match(/id=(\d+)/) || [])[1], P = await strfPage(id);
+        if (P.by === who && match(P)) return { name: P.name, id };
+      }
+    }
+    return null;
+  };
   const findSite = async customer => {
     const m = customer.match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
     const list = await (await fetch(`${A}/sites/default/autoComplete?term=${encodeURIComponent(m[0])}`, { credentials: 'include' })).json();
@@ -153,11 +176,30 @@
         /* 1-2. STRF: reuse one this script already opened for these items, else create */
         let strf = null;
         const old = items.map(x => x.s).find(s => s.cutstrf && s.strfid);
-        if (old) { strf = { name: old.cutstrf, id: old.strfid }; L(`${wo}: ใช้ใบเดิม ${strf.name}`); }
+        /* destination decides the To location: Node -> ASSET@ITEL_Site + Site, customer -> ASSET@Customer. Never guess. */
+        const NODE = /[A-Z]{3}-[A-Z0-9]{2,4}/;
+        let kind = '';
+        if (NODE.test(dest)) kind = 'node';
+        else if (/VPN/i.test(dest)) kind = 'customer';
+        else if (isWo && /^Node\b/i.test(W.customer)) kind = 'node';
+        else if (isWo && /^SO/i.test(W.so)) kind = 'customer';
+        if (!kind) throw `บอกไม่ได้ว่าปลายทางเป็น Node หรือลูกค้า (ปลายทาง "${dest || '-'}") ไม่เดา ใส่ปลายทางในแอปก่อน`;
+        if (!isWo && kind !== 'node') throw 'ไม่มี WO และปลายทางไม่ใช่ Node (ยังไม่รองรับ)';
+        const site = kind === 'node' ? await findSite(NODE.test(dest) ? dest : W.customer) : null;
+        if (kind === 'node' && !site) throw `หา Site ของ Node ไม่เจอ หรือเจอหลายที่ จาก "${dest || W.customer}" (ไม่เดา)`;
+        const TO = kind === 'node' ? ID.toSite : ID.toCustomer;
+        const fits = P => P.to === TO[1] && (isWo ? P.wo === wo : !P.wo) && (kind !== 'node' || P.site === site[1]);
+        if (old) {
+          strf = { name: old.cutstrf, id: old.strfid };
+          if (!fits(await strfPage(strf.id))) throw `ใบเดิม ${strf.name} ปลายทางไม่ตรง (ต้องเป็น ${TO[1]}${site ? ' / ' + site[1] : ''}) หยุดไว้`;
+          L(`${wo}: ใช้ใบเดิม ${strf.name}`);
+        }
+        else if ((T(tag + ' · หาใบเดิมที่เปิดไว้'), strf = await findOpen(fits))) {
+          await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id)]));
+          L(`${wo}: ใช้ใบเดิมที่เปิดไว้ ${strf.name}`);
+        }
         else if (!isWo) {
           T(tag + ' · เปิดใบ STRF (ไม่มี WO)');
-          const site = await findSite(dest);
-          if (!site) throw `หา Site ของ Node ไม่เจอ หรือเจอหลายที่ จาก "${dest}" (ไม่เดา)`;
           await open(`${A}/stockTransfers/default/create`);
           await w(2500);
           const q = n => fd().querySelector(`[name="${n}"]`);
@@ -182,16 +224,10 @@
           await w(2500);
           const d = fd(), q = n => d.querySelector(`[name="${n}"]`);
           if (!q('StockTransfer[workorder][id]') || q('StockTransfer[workorder][id]').value !== W.id) throw 'ฟอร์ม STRF ไม่ผูกกับ ' + wo;
-          const customer = !!q('StockTransfer[serviceOrder][id]').value;
           q('StockTransfer[sapStockTransferType][value]').value = SAP;
           setPick('requestor', ID.requestor); setPick('fromWarehouse', ID.from);
           setPick('checkedBy', ID.checked); setPick('confirmedBy', ID.confirmed); setPick('verifiedBy', ID.verified); setPick('approvedBy', ID.approved);
-          if (customer) setPick('toWarehouse', ID.toCustomer);
-          else {
-            const site = await findSite(W.customer);
-            if (!site) throw `หา Site ของ Node ไม่เจอจาก "${W.customer}" (ไม่เดา)`;
-            setPick('toWarehouse', ID.toSite); setPick('site', site);
-          }
+          setPick('toWarehouse', TO); if (site) setPick('site', site);
           const snap = new Set((await latestStrfs()).map(x => x.name));
           clickSave();
           await nav(h => /workorders\/default\/details/.test(h) || formErrors(), 60000).catch(() => {});
@@ -201,10 +237,12 @@
           if (fresh.length !== 1) throw 'หาใบ STRF ใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + wo + ' ก่อนกดตัดซ้ำ';
           strf = fresh[0];
           await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id), E(x.sn, 'cutwo', wo)]));
-          L(`${wo}: เปิดใบ ${strf.name} (${customer ? 'งานลูกค้า' : 'งาน Node'})`);
+          L(`${wo}: เปิดใบ ${strf.name} (${kind === 'node' ? 'งาน Node ' + site[1] : 'งานลูกค้า'})`);
         }
         step();
         let P = await strfPage(strf.id);
+        if (P.by !== await me()) throw `${strf.name} เปิดโดย "${P.by || '?'}" ไม่ใช่ "${await me()}" ห้ามแตะ หยุดไว้`;
+        if (!OPEN.includes(P.status)) throw `${strf.name} สถานะ ${P.status} ใส่ของเพิ่มไม่ได้ หยุดไว้`;
         if (P.from !== ID.from[1]) throw `${strf.name} ไม่ได้โอนจาก CPN1 หยุดไว้`;
         if (P.status === 'Initial') {
           T(tag + ' · Approve ครั้งแรก');
