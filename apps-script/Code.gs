@@ -96,7 +96,7 @@ function log_(entries) {
   const sh = sheet_(SH_LOG, LOG_COLS);
   const rows = entries.filter(x => x && x.sn && x.action).map(x => [
     x.time || new Date().toISOString(), round, String(x.sn).trim(), x.action, x.by || '', x.note || '']);
-  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, LOG_COLS.length).setValues(rows);
+  if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, LOG_COLS.length).setNumberFormat('@').setValues(rows);
   return { ok: true, saved: rows.length };
 }
 
