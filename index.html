@@ -6,16 +6,15 @@
 <title>คลัง CPN</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mut:light-dark(#5b6275,#98a0b5);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d8ddea,#262e48);--blue:#1240e0;--ok:light-dark(#16794a,#3ccf86);--bad:light-dark(#c2261b,#ff6b5e);--cut:light-dark(#a35d00,#ffb347)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mut:light-dark(#5b6275,#98a0b5);--zone:light-dark(#eef7f2,#12201a);--line:light-dark(#dbe7e0,#26382f);--blue:light-dark(#0b8a5f,#22a874);--ok:light-dark(#16794a,#3ccf86);--bad:light-dark(#c2261b,#ff6b5e);--cut:light-dark(#a35d00,#ffb347)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
 .strip{background:var(--blue);color:#fff;padding:10px max(4vw,14px);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .strip h1{margin:0;font:600 24px/1.1 "Space Grotesk","IBM Plex Sans Thai",sans-serif}.strip span{font-size:13px;opacity:.9}
-.wrap{max-width:1100px;margin:0 auto;padding:12px max(3vw,12px) 60px}
-.tabs{display:flex;gap:2px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:12px;position:sticky;top:0;z-index:20;background:var(--bg)}
-.tabs a{flex:none;padding:10px 12px;text-decoration:none;color:var(--mut);font-weight:600;border-bottom:3px solid transparent;margin-bottom:-2px;font-size:15px}
-.tabs a.cur{color:var(--blue);border-color:var(--blue)}.tabs a.soon{opacity:.45}
-@media(max-width:560px){.tabs{gap:0}.tabs a{flex:1 1 auto;padding:10px 2px;font-size:14px;text-align:center}}
+.wrap{max-width:1100px;margin:0 auto;padding:12px max(3vw,12px) calc(96px + env(safe-area-inset-bottom))}
+.tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;border-top:1px solid var(--line);background:var(--bg);box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
+.tabs a{flex:1 1 0;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;text-decoration:none;color:var(--mut);font-weight:600;font-size:11.5px;border-radius:12px}
+.tabs a svg{width:22px;height:22px}.tabs a.cur{color:var(--blue);background:var(--zone)}.tabs a.soon{opacity:.45}
 .subtabs{display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;margin:-4px 0 12px}.subtabs:empty{display:none}.subtabs a{flex:none;padding:6px 12px;border-radius:16px;text-decoration:none;color:var(--ink);background:var(--zone);font-size:14px}.subtabs a.cur{background:var(--blue);color:#fff}
 .tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
 .t{background:var(--zone);border-radius:6px;padding:8px 10px}.t b{display:block;font:600 22px/1.1 "Space Grotesk",sans-serif}.t small{color:var(--mut);font-size:12.5px}
@@ -37,20 +36,27 @@ input,select,textarea{padding:8px 10px;border:1px solid var(--line);border-radiu
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:start;padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:13px}
 td.sn{font-family:"Space Grotesk",monospace;overflow-wrap:anywhere}td button{min-height:36px;padding:3px 10px;font-size:13.5px}
 .pill{display:inline-block;padding:0 8px;border-radius:10px;font-size:12.5px;white-space:nowrap;border:1px solid currentColor}
-details.sec>summary{cursor:pointer;font-weight:bold;padding:10px 12px;margin-top:14px;background:#e8eefc;border-radius:6px}details.sec>summary span{font-weight:normal;color:var(--mut)}details.gd>summary{cursor:pointer;list-style:none}details.gd>summary::-webkit-details-marker{display:none}details.gd>summary::before{content:'▸'}details.gd[open]>summary::before{content:'▾'}
+details.sec>summary{cursor:pointer;font-weight:bold;padding:10px 12px;margin-top:14px;background:var(--zone);border-radius:6px}details.sec>summary span{font-weight:normal;color:var(--mut)}details.gd>summary{cursor:pointer;list-style:none}details.gd>summary::-webkit-details-marker{display:none}details.gd>summary::before{content:'▸'}details.gd[open]>summary::before{content:'▾'}
 .p-found{color:var(--ok)}.p-missing{color:var(--bad)}.p-none{color:var(--mut)}.p-cut{color:var(--cut)}.p-old{color:var(--mut);border-style:dashed}
 .note{font-size:13px;color:var(--mut)}.empty{padding:26px;text-align:center;color:var(--mut)}
 .card{border:2px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
 .tray{border:2px dashed var(--bad);border-radius:8px;padding:8px 12px;margin:8px 0}
-#crmlog{position:fixed;left:8px;right:8px;bottom:8px;z-index:30;max-width:700px;margin:0 auto;max-height:55vh;overflow:auto}#crmlog .card{background:var(--bg);margin:0;box-shadow:0 2px 14px rgba(0,0,0,.3)}
-.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:1}
+#crmlog{position:fixed;left:8px;right:8px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:30;max-width:700px;margin:0 auto;max-height:55vh;overflow:auto}#crmlog .card{background:var(--bg);margin:0;box-shadow:0 2px 14px rgba(0,0,0,.3)}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:1}
 code{overflow-wrap:anywhere;font-size:13px}
 @media(max-width:600px){.tally{grid-template-columns:repeat(3,minmax(0,1fr))}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut)}.stack td:empty{display:none}}
+.strip{position:relative;overflow:hidden;min-height:84px;align-items:center;padding-top:14px;padding-bottom:14px}
+.strip h1{display:flex;align-items:center;gap:8px}.strip h1 svg{width:28px;height:28px;flex:none}
+.strip .art{position:absolute;right:-6px;bottom:-8px;width:120px;opacity:.4;pointer-events:none}
+.t{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;border-radius:12px}.t .ic{grid-row:span 2;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--bg);color:var(--blue)}.t .ic svg{width:22px;height:22px}
+.t .ic.g{color:var(--ok)}.t .ic.r{color:var(--bad)}.t .ic.o{color:var(--cut)}
+button,.pri{border-radius:22px}button svg{width:20px;height:20px;vertical-align:-5px;margin-right:6px}
+.card{border-width:1px;border-radius:14px}.card:has(>.row>code){border-left:5px solid var(--blue)}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<header class="strip"><h1>คลัง CPN</h1><span id="rnd"></span><span id="sync"></span></header>
+<header class="strip"><h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/></svg>คลัง CPN</h1><svg class="art" viewBox="0 0 140 90" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"><path d="M10 88V42l40-22 40 22v46"/><path d="M22 88V54h56v34"/><rect x="62" y="58" width="26" height="22" rx="2" fill="rgba(255,255,255,.18)"/><path d="M62 66h26M75 58v8"/><rect x="92" y="52" width="32" height="28" rx="2" fill="rgba(255,255,255,.25)"/><path d="M92 62h32M108 52v10"/><rect x="100" y="28" width="22" height="22" rx="2" fill="rgba(255,255,255,.15)"/><path d="M100 36h22M111 28v8"/><path d="M6 82h130"/></g></svg><span id="rnd"></span><span id="sync"></span></header>
 <main class="wrap">
 <nav class="tabs" id="tabs"></nav><nav class="subtabs" id="subtabs"></nav>
 <section class="tally" id="tally"></section>
@@ -123,7 +129,7 @@ async function pickClosest(cams){let best=null,m=Infinity;for(const c of cams){t
   if(best)return best;const p=cams.find(c=>/triple|dual wide/i.test(c.label))||cams.find(c=>/dual/i.test(c.label))||cams[0];return p.deviceId}
 async function camStart(){
   try{await camOpen(null)}catch(e){toast('เปิดกล้องไม่ได้: '+(e.name||e));return}
-  $('#cam').classList.add('on');$('#camb').textContent='ปิดกล้อง';
+  $('#cam').classList.add('on');$('#camb').innerHTML=CAMOFF;
   let cams=[];try{cams=await backCams()}catch(_){}let id=LS.get('lens',null);
   if(cams.length>1&&!cams.some(c=>c.deviceId===id)){$('#cmsg').textContent='กำลังหาเลนส์ที่โฟกัสใกล้ที่สุด…';id=await pickClosest(cams);LS.set('lens',id)}
   if(cams.length>1&&id){try{await camOpen(id)}catch(_){await camOpen(null)}}
@@ -132,7 +138,7 @@ async function camStart(){
   if(!det&&'BarcodeDetector' in window){try{det=new BarcodeDetector()}catch(_){}}
   if(!det&&!zx&&window.ZXing){const Z=ZXing;zx=new Z.MultiFormatReader();const h=new Map();h.set(Z.DecodeHintType.TRY_HARDER,true);zx.setHints(h)}
   tick()}
-function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;const c=$('#cam');if(c)c.classList.remove('on');const b=$('#camb');if(b)b.textContent='เปิดกล้องสแกน'}
+function camStop(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;const c=$('#cam');if(c)c.classList.remove('on');const b=$('#camb');if(b)b.innerHTML=CAMON}
 async function tick(){if(!stream)return;const v=$('#v');
   if(v&&!busy&&v.readyState>=2){busy=true;const W=v.videoWidth,H=v.videoHeight,bw=W*.84,bh=H*.24;cv.width=Math.round(bw);cv.height=Math.round(bh);ctx.drawImage(v,W*.08,H*.38,bw,bh,0,0,cv.width,cv.height);
     try{if(det){const r=await det.detect(cv);if(r.length)onCode(r[0].rawValue.trim())}else if(zx){const Z=ZXing;onCode(zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)))).getText().trim())}}catch(_){}
@@ -150,7 +156,7 @@ function onCode(code){if(!code)return;const now=Date.now();if(code===last&&now-l
 /* ---------- views ---------- */
 function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
   for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut)n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i)&&!hid(i))c++;if(isLost(i))l++}
-  $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b])=>`<div class="t"><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
+  $('#tally').innerHTML=[['ตรวจรอบนี้',`${n}/${S.items.length}`],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b],i)=>`<div class="t"><span class="ic ${['','g','r','','o','r'][i]}">${SV(IC[['box','ok','no','clock','cut','q'][i]])}</span><b>${esc(b)}</b><small>${a}</small></div>`).join('')}
 function pill(i){const s=st(i);if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count')return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button>`;
@@ -194,9 +200,14 @@ function gform(a){const raw=a.map(i=>i.sn).join('\n'),sns=esc(raw);let wo=same(a
   const split=`<label style="flex:1 1 100%;margin:6px 0;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-split="${sns}"${on?' checked':''} style="min-height:0;width:20px;height:20px;margin:0;padding:0;flex:none"> แยกติดตั้งปลายทาง</label>`+(on?`<div style="flex:1 1 100%">${a.map(i=>`<div class="row" style="margin:3px 0"><select data-isn="${esc(i.sn)}">${opt(i.sn)}</select>${/^VPN/i.test(idest[i.sn]||'')?`<input data-ivpn="${esc(i.sn)}" value="${esc(idest[i.sn]==='VPN'?'':idest[i.sn])}" placeholder="เลข VPN เช่น VPN18630">`:''}<code>${esc(i.sn)}</code><span class="note">${esc(i.name)}</span></div>`).join('')}<button class="pri" data-a="split" data-sns="${sns}">สรุป (จัดของตามปลายทาง)</button></div>`:'');
   return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`+split}
 /* menu: groups on top, the group's pages under it */
+const SV=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="m9 13 2 2 4-4"/>',find:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',cut:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
+field:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',set:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',no:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',q:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h0"/>'};
+const MENUIC=['count','find','cut','field','box','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
 const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รับของ',[['rx','รับของเข้า']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
 function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
-  $('#tabs').innerHTML=MENU.map(x=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${esc(x[0])}</a>`).join('');
+  $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[0])}</a>`).join('');
   $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
   $('#tally').style.display=g===MENU[0]||g===MENU[2]?'':'none'}
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);nav(tab);
@@ -205,7 +216,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
   if(!cfg.url&&tab!=='settings'){location.hash='#settings';return}
   const v=$('#view');if(v.dataset.t!==tab){if(stream)camStop();v.innerHTML='';v.dataset.t=tab;if(!crmBusy)$('#crmlog').innerHTML=''}
   if(tab==='count'){
-    if(!$('#cam')){v.innerHTML=`<div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+    if(!$('#cam')){v.innerHTML=`<div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
       <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
       <form class="row" id="manf"><input class="grow" id="man" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">ตกลง</button></form>
       <div id="trayv"></div><div class="row"><input class="grow" id="q" placeholder="ค้นหา Serial ชื่อ STRF WO"><select id="s"><option value="all">ทั้งหมด</option><option value="none">ยังไม่ตรวจรอบนี้</option><option value="found">พบ</option><option value="missing">ไม่พบ</option></select></div><div id="list"></div>`;
@@ -281,7 +292,7 @@ function retDraw(){const l=$('#retsns');if(!l)return;l.innerHTML=rd.sns.length?r
 function retView(v){
   if(!$('#retf')){v.innerHTML=`<p class="help">ทำคืนของจากลูกค้ากลับคลังกลาง 1 ใบต่อลูกค้า (VPN) สแกน Serial ใส่ VPN เลือกคลังปลายทางและ Reason แล้วกดบันทึก ใบจะค้างอยู่ในหน้านี้ให้แพคของและพิมพ์ใบแนบ จนกดเช็คแล้ว CRM ขึ้น Approved</p>
     <div class="card" id="retf"><b>ทำคืนของใหม่</b>
-    <div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+    <div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
     <form class="row" id="retman"><input class="grow" id="rman" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">เพิ่ม</button></form>
     <div class="note">Serial ที่จะคืน (<span id="retn">0</span>)</div><div id="retsns"></div>
@@ -330,7 +341,7 @@ function instDraw(){const l=$('#insns');if(!l)return;l.innerHTML=idr.sns.length?
 function instView(v){
   if(!$('#instf')){v.innerHTML=`<p class="help">ของที่นำไปติดตั้งให้ลูกค้า สแกน Serial ใส่เลข VPN แล้วกดปุ่มเดียว ระบบจะเปิดใบ STRF ใน CRM ให้เอง (CPN1 → ASSET@Customer ใน WO ของงาน, Reason Install) ไม่ต้องเปิด CRM</p>
     <div class="card" id="instf"><b>ทำของเข้าลูกค้า</b>
-    <div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+    <div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
     <form class="row" id="instman"><input class="grow" id="iman" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">เพิ่ม</button></form>
     <div class="note">Serial ที่ติดตั้ง (<span id="insn">0</span>)</div><div id="insns"></div>
@@ -413,7 +424,7 @@ function findDraw(){const L=$('#findl');if(!L)return;L.onclick=e=>{const b=e.tar
     ${f.strf?`<div class="note">ใบล่าสุด <a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(f.strf.id)}" target="_blank" rel="noopener">${esc(f.strf.name)}</a> · ${esc(f.strf.status)} · ${esc(f.strf.date)} · ${esc(f.strf.from)} → ${esc(f.strf.to)}${f.strf.site?' ('+esc(f.strf.site)+')':''}</div><div class="note">${esc([f.strf.wo&&'WO '+f.strf.wo,f.strf.so&&'SO '+f.strf.so].filter(Boolean).join(' · '))}</div><div class="note">${esc(f.strf.desc||'')}</div>`:''}
     <details><summary class="note">ประวัติการโอน (${(f.rows||[]).length})</summary><table class="stack"><thead><tr><th>คลัง</th><th>จำนวน</th><th>STRF</th><th>วันที่</th></tr></thead><tbody>${(f.rows||[]).map(r=>`<tr><td>${esc(r.wh)}${r.active?' ✓':''}</td><td>${esc(r.qty)}</td><td>${esc(r.strf)}</td><td>${esc(r.date)}</td></tr>`).join('')}</tbody></table></details>`}</div>`}).join(''):'<div class="empty">สแกนหรือพิมพ์ Serial เพื่อค้นหาใน CRM</div>'}
 function findView(v){if(!$('#findf')){v.innerHTML=`<p class="help">ค้นว่า Serial อยู่ที่ไหนใน CRM ตอนนี้ และใบล่าสุดคือใบอะไร (อ่านอย่างเดียว)</p>
-    <div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
+    <div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
     <form class="row" id="findf"><input class="grow" id="fman" placeholder="พิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">ค้นหา</button></form><div id="findl"></div>`;
     $('#camb').onclick=()=>stream?camStop():camStart();
