@@ -77,8 +77,11 @@
     const cell = n => { const th = [...d.querySelectorAll('th')].find(x => x.textContent.trim() === n); return th && th.nextElementSibling ? th.nextElementSibling.textContent.trim() : ''; };
     const box = [...d.querySelectorAll('table')].find(t => /Supplied/.test(t.innerText) && /Serial/.test(t.innerText));
     const sns = box ? [...box.querySelectorAll('tbody tr')].map(r => { const c = r.querySelectorAll('td'); return c.length > 5 ? c[5].textContent.trim() : ''; }).filter(Boolean) : [];
-    return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), sns };
+    return { status: cell('Status'), name: cell('Name'), from: cell('From Location'), wo: cell('Workorder'), sns };
   };
+  /* newest STRFs in the whole system (list is newest first); the WO's own box pages at 10, so it can't be used to spot the new one */
+  const latestStrfs = async () => { const d = await get(`${A}/stockTransfers/default/list`);
+    return [...d.querySelectorAll('table.items a[href*="stockTransfers/default/details"]')].map(a => ({ name: a.textContent.trim(), id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1] })).filter(x => /^STRF-/.test(x.name)); };
   const findSite = async customer => {
     const m = customer.match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
     const list = await (await fetch(`${A}/sites/default/autoComplete?term=${encodeURIComponent(m[0])}`, { credentials: 'include' })).json();
@@ -189,12 +192,13 @@
             if (!site) throw `หา Site ของ Node ไม่เจอจาก "${W.customer}" (ไม่เดา)`;
             setPick('toWarehouse', ID.toSite); setPick('site', site);
           }
+          const snap = new Set((await latestStrfs()).map(x => x.name));
           clickSave();
           await nav(h => /workorders\/default\/details/.test(h) || formErrors(), 60000).catch(() => {});
           if (!/workorders\/default\/details/.test(fw().location.href)) throw 'บันทึกใบ STRF ไม่ผ่าน: ' + (formErrors() || 'ไม่ทราบสาเหตุ');
-          const after = await woPage(wo), before = new Set(W.strfs.map(x => x.name));
-          const fresh = after.strfs.filter(x => !before.has(x.name));
-          if (fresh.length !== 1) throw 'หาใบ STRF ใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + wo;
+          const fresh = [];
+          for (const x of (await latestStrfs()).filter(x => !snap.has(x.name))) { const p = await strfPage(x.id); if (p.wo === wo && p.from === ID.from[1]) fresh.push(x); }
+          if (fresh.length !== 1) throw 'หาใบ STRF ใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + wo + ' ก่อนกดตัดซ้ำ';
           strf = fresh[0];
           await log(items.flatMap(x => [E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id), E(x.sn, 'cutwo', wo)]));
           L(`${wo}: เปิดใบ ${strf.name} (${customer ? 'งานลูกค้า' : 'งาน Node'})`);
