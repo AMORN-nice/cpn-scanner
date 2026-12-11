@@ -48,7 +48,7 @@ code{overflow-wrap:anywhere;font-size:13px}
 <body>
 <header class="strip"><h1>คลัง CPN</h1><span id="rnd"></span><span id="sync"></span></header>
 <main class="wrap">
-<nav class="tabs" id="tabs"><a href="#count">ตรวจนับ</a><a href="#cut">ตัดตามงาน</a><a href="#apv">รอ Approve</a><a href="#lost">หาไม่เจอ</a><a href="#extra">ของเกิน</a><a href="#import">นำเข้าเดือนใหม่</a><a href="#settings">ตั้งค่า</a><a class="soon" href="#soon">ตัดของ</a><a class="soon" href="#soon">รับของเข้า</a></nav>
+<nav class="tabs" id="tabs"><a href="#count">ตรวจนับ</a><a href="#cut">ตัดตามงาน</a><a href="#apv">รอ Approve</a><a href="#lost">หาไม่เจอ</a><a href="#extra">ของเกิน</a><a href="#import">นำเข้าเดือนใหม่</a><a href="#settings">ตั้งค่า</a><a class="soon" href="#soon">ตัดของ</a><a href="#rx">รับของเข้า</a></nav>
 <section class="tally" id="tally"></section>
 <div id="view"></div>
 </main>
@@ -60,7 +60,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2200)};
-let cfg=LS.get('cfg',{}),S={round:'',items:[],status:{},extras:[]},queue=LS.get('queue',[]),tray=LS.get('tray',[]),loaded=false,lastErr='';
+let cfg=LS.get('cfg',{}),S={round:'',items:[],status:{},extras:[],rx:[]},queue=LS.get('queue',[]),tray=LS.get('tray',[]),loaded=false,lastErr='';
 const k=s=>String(s).trim().toLowerCase();
 const norm=s=>String(s).toUpperCase().replace(/[^A-Z0-9]/g,'').replace(/O/g,'0').replace(/[IL]/g,'1');
 let bySn={},byNorm={};
@@ -95,7 +95,8 @@ async function flush(){if(flushing||!queue.length||!cfg.url)return;flushing=true
 setInterval(flush,5000);setInterval(()=>{if(!queue.length&&document.visibilityState==='visible')load()},30000);
 /* refresh soon after a cut runs in CRM: when coming back to this tab, and every 8 s while something waits for the cut */
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!queue.length&&cfg.url)load()});
-setInterval(()=>{if(!queue.length&&document.visibilityState==='visible'&&Object.values(S.status).some(s=>s.cutreq))load()},8000);
+let rxPoll=0;
+setInterval(()=>{if(!queue.length&&document.visibilityState==='visible'&&(Object.values(S.status).some(s=>s.cutreq)||Date.now()<rxPoll))load()},8000);
 function sync(){$('#rnd').textContent=S.round?'รอบ '+S.round+' · CPN1 '+S.items.length+' รายการ':'';
   $('#sync').textContent=!cfg.url?'ยังไม่ได้ตั้งค่า':lastErr?lastErr:queue.length?`รอส่ง ${queue.length} รายการ…`:loaded?'บันทึกลงชีตแล้ว':'กำลังโหลด…'}
 
@@ -157,7 +158,7 @@ const nodeOf=i=>{const d=String(i.desc||''),m={},pos=[];for(const x of d.matchAl
 const rowMode=i=>needCut(i)?'cut':st(i).cut?'done':'';
 const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slice(0,7),l:'ปลายทาง Node '+n};
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
-  const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim().slice(0,60);return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
+  const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim();return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
 const CRMHOME='http://203.151.143.173:8080/app/index.php';
 const autoDest=i=>{const d=dest(i);return d?d.l.replace(/^ปลายทาง\s*(Node\s+|ลูกค้า\s*)/,''):''};
 const destOf=i=>st(i).dest||autoDest(i);
@@ -187,7 +188,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
       $('#q').oninput=e=>{filt.q=e.target.value;clearTimeout(render.h);render.h=setTimeout(render,250)};$('#s').onchange=e=>{filt.s=e.target.value;render()};}
     const old2=LS.get('scans2',[]);
     $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
-    const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:st(i).st===filt.s))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
+    const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:filt.s==='found'?st(i).st==='found'||!!st(i).cut:st(i).st===filt.s&&!st(i).cut))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
     const g={};for(const i of l)(g[i.name]=g[i.name]||[]).push(i);
     $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?Object.entries(g).map(([n,a])=>`<div class="grp"><b>${esc(n)}</b><span>${a.filter(i=>cur(i)==='found').length}/${a.length} พบรอบนี้</span></div>${table(a,'count')}`).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
@@ -208,6 +209,13 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     <h3>นำเข้าผลเช็ค CRM จากไฟล์ Excel</h3><p class="help">ใช้เมื่อมีไฟล์ผลเช็คที่ทำไว้แล้ว (ไฟล์ "เช็คของ_CPN1_…" ชีต "ทั้งหมด") จะเขียน STRF / WO / SO / Description / ผล ลงรอบปัจจุบัน ไม่ต้องเช็ค CRM ใหม่</p>
     <div class="row"><input type="file" id="rf" accept=".xlsx" class="grow"></div><div id="rp"></div>`;
     $('#xf').onchange=readX;$('#rf').onchange=readR;return}
+  if(tab==='rx'){const l=(S.rx||[]).slice().sort((a,b)=>String(b.name).localeCompare(String(a.name)));
+    v.innerHTML=`<p class="help">ใบ STRF ที่คลังอื่นโอนเข้า CPN1-คลังชุมพร และยังไม่จบ (ยังไม่ Approved) กดเลขใบเพื่อเปิดใน CRM</p>
+    <div class="row"><button class="pri" data-o="rxup">อัพเดท</button><span class="note">${S.rxAt?'ดึงจาก CRM ล่าสุด '+esc(new Date(S.rxAt).toLocaleString('th-TH')):'ยังไม่เคยดึงจาก CRM'}</span></div>
+    <p class="help">กดอัพเดท แอปจะเปิดหน้า CRM ให้ ในหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์ก "รับของเข้า" (ดูในแท็บตั้งค่า) แล้วกลับมาหน้านี้ รายการจะอัปเดตเอง</p>`+
+    (S.rx===undefined||!Array.isArray(S.rx)?'<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>':
+    l.length?l.map(x=>`<div class="grp"><b><a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)}</a></b><span class="pill p-cut">${esc(x.status)}</span><span>จาก ${esc(x.from)} · ${esc(x.date||'')} · ${(x.items||[]).length} รายการ</span><small>${esc([x.wo&&'WO '+x.wo,x.so&&'SO '+x.so,x.site&&'Site '+x.site,x.requestor&&'ผู้ขอ '+x.requestor].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(x.desc||'')}</small></div>
+      <table class="stack"><thead><tr><th>ชื่อ</th><th>Serial</th><th>จำนวน</th><th>RCV</th></tr></thead><tbody>${(x.items||[]).map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.sn)}</td><td>${esc(t.qty)}</td><td>${t.rcv?'✓':''}</td></tr>`).join('')}</tbody></table>`).join(''):'<div class="empty">ไม่มีใบที่รอรับ</div>');return}
   if(tab==='settings'){const bm=`javascript:(()=>{const s=document.createElement('script');s.src='${location.origin+location.pathname.replace(/[^/]*$/,'')}enrich.js?'+Date.now();document.body.appendChild(s)})()`;
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>
     <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
@@ -215,7 +223,9 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);
     <h3>ปุ่มเช็คสถานะ STRF (หน้ารอ Approve)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์กเหมือนกัน เปิดหน้า CRM แล้วกด มันจะอ่านสถานะใบ STRF ที่รอ Approve จาก CRM (อ่านอย่างเดียว) แล้วเขียนลงชีต ใบที่ Approved แล้วจะหายจากหน้ารอ Approve</p>
     <p><a href="${esc(bm.replace('enrich.js','sync.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็คสถานะ STRF</a></p>
     <h3>ปุ่มตัดของใน CRM (ทำงานจริงใน CRM)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์ก เปิดหน้า CRM ที่ล็อกอินแล้วกด มันจะแสดงรายการที่กด "ตัดของเลย" ไว้ก่อน ยังไม่ทำอะไรจนกว่าจะกด "เริ่มตัด" แล้วจะเปิด STRF จาก WO, Approve ครั้งแรก, ใส่ของทีละ Serial พร้อมแถบความคืบหน้า เสร็จแล้วบันทึกกลับลงชีต ของที่ไม่มี WO จะเปิดใบไปที่ Node ปลายทาง (ต้องมีรหัส Node เช่น CPN-SWE)</p>
-    <p><a href="${esc(bm.replace('enrich.js','cut.js'))}" style="display:inline-block;padding:10px 14px;background:#c0392b;color:#fff;border-radius:8px;text-decoration:none">ตัดของใน CRM</a></p>`;
+    <p><a href="${esc(bm.replace('enrich.js','cut.js'))}" style="display:inline-block;padding:10px 14px;background:#c0392b;color:#fff;border-radius:8px;text-decoration:none">ตัดของใน CRM</a></p>
+    <h3>ปุ่มรับของเข้า (แท็บรับของเข้า)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์กเหมือนกัน เปิดหน้า CRM แล้วกด มันจะค้นใบ STRF ที่โอนเข้า CPN1 และยังไม่ Approved (อ่านอย่างเดียว ไม่แก้อะไรใน CRM) แล้วเขียนลงชีต ใช้ครั้งแรกต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</p>
+    <p><a href="${esc(bm.replace('enrich.js','rx.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">รับของเข้า</a></p>`;
     $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
   v.innerHTML='<div class="empty">ส่วนตัดของและรับของเข้าจะเพิ่มหลังจากคุณสอนขั้นตอน</div>'}
 
@@ -251,6 +261,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
   if(a)act(sn,a);
+  if(b.dataset.o==='rxup'){rxPoll=Date.now()+180000;load();window.open(CRMHOME,'_blank');toast('เปิด CRM แล้ว กดบุ๊กมาร์ก "รับของเข้า" ในหน้า CRM');return}
   if(b.dataset.o==='imp'){const L=LS.get('scans2',[]);let f=0,x=0;for(const o of L){const c=String(o&&o.c!=null?o.c:o).trim();if(!c)continue;const it=find(c);
       if(it){if(cur(it)!=='found'){act(it.sn,'found')}f++}else if(!tray.includes(c)&&!S.extras.some(y=>k(y.sn)===k(c))){tray.unshift(c);x++}}
     LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}

@@ -32,7 +32,9 @@
   const $ = s => box.querySelector(s);
   const T = t => $('#cc-st').textContent = t;
   const bar = p => $('#cc-bar').style.width = Math.round(p * 100) + '%';
-  const L = t => { $('#cc-log').textContent += t + '\n'; };
+  let fails = 0;
+  /* log line; lines starting with ✗ (could not cut / wrong) stay in red */
+  const L = t => { const e = document.createElement('div'); e.textContent = t; if (/^\s*✗/.test(t)) { e.style.color = '#c0392b'; e.style.fontWeight = 'bold'; fails++; } $('#cc-log').appendChild(e); };
   const close = () => { box.remove(); window.__cpnCut = 0; };
   const btn = (txt, bg) => `<button data-b="${txt}" style="margin:8px 6px 0 0;padding:8px 14px;border:0;border-radius:6px;background:${bg};color:#fff;font-size:14px;cursor:pointer">${txt}</button>`;
   const ask = (...b) => new Promise(r => { box.querySelectorAll('[data-b]').forEach(e => e.onclick = () => r(e.dataset.b)); });
@@ -93,7 +95,8 @@
   };
   /* newest STRFs in the whole system (list is newest first); the WO's own box pages at 10, so it can't be used to spot the new one */
   /* the list keeps the last search in the session (sync.js searches it), so always clear the search */
-  const listPage = async n => get(`${A}/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=${n > 1 ? '&StockTransfer_page=' + n : ''}`);
+  const listPage = async n => { if (n === 1) await fetch(`${A}/stockTransfers/default/list?clearingSearch=1`, { credentials: 'include' });
+    return get(`${A}/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=${n > 1 ? '&StockTransfer_page=' + n : ''}`); };
   const latestStrfs = async () => { const d = await listPage(1);
     return [...d.querySelectorAll('table.items a[href*="stockTransfers/default/details"]')].map(a => ({ name: a.textContent.trim(), id: (a.getAttribute('href').match(/id=(\d+)/) || [])[1] })).filter(x => /^STRF-/.test(x.name)); };
   /* who is logged in: only STRFs created by this user may be touched */
@@ -317,11 +320,13 @@
         done = Math.max(done, wos.slice(0, g + 1).reduce((n, x) => n + groups[x].length + 2, 0)); bar(done / total);
       }
     }
-    bar(1); T('เสร็จแล้ว');
-    $('#cc-body').innerHTML = '<b>สรุป</b><br>' + summary.map(esc).join('<br>') + '<p>ใบที่เปิดจะไปขึ้นในแท็บ "รอ Approve" ของแอป</p>' + btn('ปิด', '#555');
+    /* green bar = everything went in; red bar + red lines = something could not be cut */
+    bar(1); $('#cc-bar').style.background = fails ? '#c0392b' : '#1e9e4a';
+    T(fails ? `เสร็จแล้ว แต่มี ${fails} รายการที่ไม่สำเร็จ (ตัวแดง)` : 'เสร็จเรียบร้อย'); $('#cc-st').style.color = fails ? '#c0392b' : '#1e9e4a'; $('#cc-st').style.fontWeight = 'bold';
+    $('#cc-body').innerHTML = '<b>สรุป</b><br>' + summary.map(x => /หยุด|ไม่สำเร็จ/.test(x) ? `<span style="color:#c0392b;font-weight:bold">${esc(x)}</span>` : esc(x)).join('<br>') + '<p>ใบที่เปิดจะไปขึ้นในแท็บ "รอ Approve" ของแอป</p>' + btn('ปิด', '#555');
     window.__cpnCutResult = summary;
     await ask(); close();
   } catch (e) {
-    T('ผิดพลาด: ' + e); $('#cc-body').innerHTML = btn('ปิด', '#555'); window.__cpnCutResult = ['ผิดพลาด: ' + e]; await ask(); close();
+    $('#cc-bar').style.background = '#c0392b'; bar(1); T('ผิดพลาด: ' + e); $('#cc-st').style.color = '#c0392b'; $('#cc-body').innerHTML = btn('ปิด', '#555'); window.__cpnCutResult = ['ผิดพลาด: ' + e]; await ask(); close();
   } finally { frame.remove(); }
 })();

@@ -70,9 +70,13 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {};
+  const st = {}, extras = {}, rx = {};
+  let rxAt = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
+    /* incoming STRFs to CPN1 (รับของเข้า), written by rx.js: note = JSON of the STRF, empty note = no longer waiting */
+    if (l.action === 'rx') { if (l.note) { try { rx[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete rx[l.sn]; return; }
+    if (l.action === 'rxat') { rxAt = l.time; return; }
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
     if (l.action === 'delextra') { delete extras[k]; return; }
     const s = st[k] || {};
@@ -88,7 +92,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), rxAt, now: new Date().toISOString() };
 }
 
 function log_(entries) {
