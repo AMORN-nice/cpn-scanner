@@ -61,6 +61,10 @@ function doPost(e) {
       if (b.action === 'ret_run') return out_(retRun_(b.id));
       if (b.action === 'ret_sync') return out_(retSync_());
       if (b.action === 'inst_run') return out_(instRun_(b.id));
+      if (b.action === 'crm_sync') return out_(syncRun_());
+      if (b.action === 'crm_rx') return out_(rxRun_());
+      if (b.action === 'crm_enrich') return out_(enrichRun_(b.since || ''));
+      if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
       if (b.action === 'inst_sync') return out_(instSync_());
       return out_({ error: 'unknown action' });
     } catch (err) { return out_({ error: String(err && err.message || err) }); }
@@ -257,7 +261,7 @@ function strfRead_(id) {
   const pg = (h.match(/href="([^"]*StockTransferItem_page=\d+[^"]*)"/) || [])[1];
   if (pg) for (let n = 2; n < 30; n++) { const before = sns.length; add(crm_(pg.replace(/&amp;/g, '&').replace(/StockTransferItem_page=\d+/, 'StockTransferItem_page=' + n))); if (sns.length === before) break; }
   const by = (txt_(h).match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
-  return { name: c('Name').text, status: c('Status').text, from: c('From Location').text, to: c('To Location').text, wo: c('Workorder').text, woId: c('Workorder').id, so: c('Service Order').text, soId: c('Service Order').id,
+  return { name: c('Name').text, status: c('Status').text, from: c('From Location').text, to: c('To Location').text, wo: c('Workorder').text, woId: c('Workorder').id, site: c('Site').text, so: c('Service Order').text, soId: c('Service Order').id,
     apv: ['Checked By', 'Confirmed By', 'Verified By', 'Approved By'].map(n => c(n).text), by: by.trim(), sns: sns };
 }
 const k_ = s => String(s).trim().toLowerCase();
@@ -312,12 +316,13 @@ function retWo_(strfId) {
 /* open a new STRF inside a WO, filling the form as the CRM page does (its own autofill helpers).
    o: { wo, woId, from:[id,name], to:[id,name], desc, apv: [[id,name] x4] or null = from/to warehouse keepers, addr: true = SO destination address } */
 function strfCreate_(o) {
-  const ru = CRM_A + '/workorders/default/details?id=' + o.woId;
-  const path = CRM_A + '/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + o.woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(ru);
+  /* with a WO: the WO's Stock Transfers > Create; without: Stock Transfers > Create (needs the destination Site) */
+  const path = o.woId ? CRM_A + '/stockTransfers/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + o.woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(CRM_A + '/workorders/default/details?id=' + o.woId)
+    : CRM_A + '/stockTransfers/default/create';
   const h = crm_(path);
   const tok = csrf_(h); if (!tok) throw new Error('เปิดฟอร์ม STRF ไม่ได้');
   const name = (h.match(/getElementById\('StockTransfer_name'\)\.value = '([^']+)'/) || [])[1]; if (!name) throw new Error('อ่านเลขใบ STRF ที่ระบบเตรียมไว้ไม่ได้');
-  const W = crmJson_(CRM_A + '/workorders/default/GetWorkorderDataToAutoComplete?id=' + o.woId);
+  const W = o.woId ? crmJson_(CRM_A + '/workorders/default/GetWorkorderDataToAutoComplete?id=' + o.woId) : {};
   const S = W.workorder_serviceorder_id ? crmJson_(CRM_A + '/serviceOrders/default/GetServiceOrderDataToAutoComplete?id=' + W.workorder_serviceorder_id) : {};
   let apv = o.apv;
   if (!apv) {
@@ -332,14 +337,14 @@ function strfCreate_(o) {
     ['StockTransfer[requestor][id]', RET_REQ_[0]], ['StockTransfer_requestor_name', RET_REQ_[1]],
     ['StockTransfer[fromWarehouse][id]', o.from[0]], ['StockTransfer_fromWarehouse_name', o.from[1]],
     ['StockTransfer[toWarehouse][id]', o.to[0]], ['StockTransfer_toWarehouse_name', o.to[1]],
-    ['StockTransfer[workorder][id]', o.woId], ['StockTransfer_workorder_name', o.wo],
+    ['StockTransfer[workorder][id]', o.woId || ''], ['StockTransfer_workorder_name', o.woId ? o.wo : ''],
     ['StockTransfer[serviceOrder][id]', W.workorder_serviceorder_id || ''], ['StockTransfer_serviceOrder_name', W.workorder_serviceorder_name || ''],
     ['StockTransfer[customerOrder][id]', W.workorder_customerOrder_id || ''], ['StockTransfer_customerOrder_name', W.workorder_customerOrder_name || ''],
-    ['StockTransfer[contractor][id]', ''], ['StockTransfer_contractor_name', ''], ['StockTransfer[site][id]', ''], ['StockTransfer_site_name', ''],
+    ['StockTransfer[contractor][id]', ''], ['StockTransfer_contractor_name', ''], ['StockTransfer[site][id]', o.site ? o.site[0] : ''], ['StockTransfer_site_name', o.site ? o.site[1] : ''],
     ['StockTransfer[customer]', S.serviceOrderCompanyNameB || ''],
     ['StockTransfer[transferToAddress][street1]', a('street1')], ['StockTransfer[transferToAddress][street2]', a('street2')], ['StockTransfer[transferToAddress][district]', a('district')],
     ['StockTransfer[transferToAddress][city]', a('city')], ['StockTransfer[transferToAddress][state]', a('state')], ['StockTransfer[transferToAddress][postalCode]', a('postalCode')], ['StockTransfer[transferToAddress][country]', a('country')],
-    ['StockTransfer[description]', o.desc || ''], ['StockTransfer[toCustomer]', '0'], ['StockTransfer[toSite]', '0'],
+    ['StockTransfer[description]', o.desc == null ? (W.workorder_description || '') : o.desc], ['StockTransfer[toCustomer]', '0'], ['StockTransfer[toSite]', '0'],
     ['StockTransfer[checkedBy][id]', apv[0][0]], ['StockTransfer_checkedBy_name', apv[0][1]], ['StockTransfer[checkedStatus][value]', ''],
     ['StockTransfer[confirmedBy][id]', apv[1][0]], ['StockTransfer_confirmedBy_name', apv[1][1]], ['StockTransfer[confirmedStatus][value]', ''],
     ['StockTransfer[verifiedBy][id]', apv[2][0]], ['StockTransfer_verifiedBy_name', apv[2][1]], ['StockTransfer[verifiedStatus][value]', ''],
@@ -347,8 +352,8 @@ function strfCreate_(o) {
     ['save', 'save']]) });
   const ferr = (res.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0];
   if (ferr) throw new Error('บันทึกใบ STRF ไม่ผ่าน: ' + txt_(ferr));
-  const fresh = strfList_(1).filter(r => before.indexOf(r.id) < 0).filter(r => { const P = strfRead_(r.id); r.P = P; return P.wo === o.wo && P.from === o.from[1] && P.by === crmMe_(); });
-  if (fresh.length !== 1) throw new Error('บันทึกใบ STRF แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน ' + o.wo + ' ก่อนกดซ้ำ');
+  const fresh = strfList_(1).filter(r => before.indexOf(r.id) < 0).filter(r => { const P = strfRead_(r.id); r.P = P; return P.wo === (o.woId ? o.wo : '') && P.from === o.from[1] && P.to === o.to[1] && P.by === crmMe_(); });
+  if (fresh.length !== 1) throw new Error('บันทึกใบ STRF แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน CRM ก่อนกดซ้ำ');
   return { id: fresh[0].id, name: fresh[0].P.name };
 }
 function retCreate_(b, woId, toId) { return strfCreate_({ wo: b.wo, woId: woId, from: RET_FROM_, to: [toId, b.to], desc: b.desc, apv: null, addr: false }); }
@@ -538,4 +543,200 @@ function instSync_() {
     catch (e) { log.push('✗ ' + b.strf + ': ' + e.message); }
   });
   return { ok: true, log: log.length ? log : ['ไม่มีงานที่ต้องเช็ค'] };
+}
+
+
+/* ===== the old bookmarklets, now run by the sheet (AMORN 2026-12-11: "ย้ายให้หมดเลย") ===== */
+const T0_ = Date.now(), BUDGET_ = 270000;            // Apps Script stops a call at 6 min: stop early, the app calls again
+const late_ = () => Date.now() - T0_ > BUDGET_;
+function logLocked_(entries) {
+  if (!entries.length) return;
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { for (let i = 0; i < entries.length; i += 500) log_(entries.slice(i, i + 500)); } finally { lock.releaseLock(); }
+}
+function strfIdByName_(name) {
+  const h = crm_(CRM_A + '/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(name));
+  crm_(CRM_A + '/stockTransfers/default/list?clearingSearch=1');
+  const m = h.match(new RegExp('stockTransfers/default/details\\?id=(\\d+)[^>]*>\\s*' + reEsc_(name) + '\\s*<'));
+  return m ? m[1] : '';
+}
+
+/* เช็คสถานะ STRF (รอ Approve tab): read-only */
+function syncRun_() {
+  const S = state_(), real = {}, by = {}, log = [], out = [], t = new Date().toISOString();
+  S.items.forEach(i => real[k_(i.sn)] = i.sn);
+  Object.keys(S.status).forEach(k => { const s = S.status[k]; if (s.cut && s.cutstrf && s.strfst !== 'Approved') (by[s.cutstrf] = by[s.cutstrf] || { id: s.strfid || '', sns: [] }).sns.push(real[k] || k); });
+  Object.keys(by).forEach(name => {
+    if (late_()) return;
+    try {
+      const id = by[name].id || strfIdByName_(name); if (!id) { log.push('✗ ' + name + ': ไม่เจอใน CRM'); return; }
+      const st = strfRead_(id).status; log.push(name + ': ' + (st || '?'));
+      by[name].sns.forEach(sn => out.push({ sn: sn, action: 'strfst', note: st, by: 'sync', time: t }, { sn: sn, action: 'strfid', note: id, by: 'sync', time: t }));
+    } catch (e) { log.push('✗ ' + name + ': ' + e.message); }
+  });
+  logLocked_(out);
+  return { ok: true, log: log.length ? log : ['ไม่มีใบที่รอ Approve'] };
+}
+
+/* รับของเข้า: STRFs to CPN1 not finished yet; after the first pull only newer than rxTop + re-read the listed ones. Read-only */
+function rxRun_() {
+  const S = state_(), top = S.rxTop || '', DONE = /^(Approved|Rejected|Cancel)/i, open = [];
+  const P = 'StockTransfersSearchForm';
+  const url = n => CRM_A + '/stockTransfers/default/list?' + form_([[P + '[anyMixedAttributes]', ''], [P + '[dynamicClauses][0][attributeIndexOrDerivedType]', 'toWarehouse'], [P + '[dynamicClauses][0][structurePosition]', '1'], [P + '[dynamicClauses][0][toWarehouse][id]', String(CPN1_[0])], [P + '[dynamicStructure]', '1']].concat(n > 1 ? [['StockTransfer_page', n]] : []));
+  let newest = '', reached = false, total = 0;
+  try {
+    for (let n = 1; n <= 60 && !reached && !late_(); n++) {
+      const h = crm_(url(n));
+      if (n === 1) total = +((h.match(/class="summary"[^>]*>([^<]*)/) || [])[1] || '').replace(/[^\d]/g, '') || 0;
+      const rows = rows_html_(itemsTable_(h)).map(td => ({ id: ((td.join('').match(/stockTransfers\/default\/details\?id=(\d+)/) || [])[1]) || '', c: td.map(txt_) })).filter(r => r.id);
+      if (!rows.length) break;
+      for (const r of rows) {
+        if (!newest) newest = r.c[1];
+        if (top && r.c[1] <= top) { reached = true; break; }
+        if (/CPN1/.test(r.c[4] || '') && !DONE.test(r.c[2] || '')) open.push({ name: r.c[1], id: r.id, status: r.c[2], from: r.c[3] });
+      }
+      if (n * 10 >= total) break;
+    }
+  } finally { crm_(CRM_A + '/stockTransfers/default/list?clearingSearch=1'); }
+  (S.rx || []).forEach(x => { if (!open.some(o => o.name === x.name)) open.push({ name: x.name, id: x.id, status: x.status, from: x.from }); });
+  const out = [];
+  open.forEach(o => {
+    const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + o.id), c = n => cell_(h, n).text;
+    const items = [];
+    const add = html => html.split(/<tr[\s>]/).slice(1).filter(r => /stockTransferItems\/default\/details\?id=/.test(r)).forEach(r => { const t = tds_(r); if (t.length > 5) items.push({ name: txt_(t[0]), sn: txt_(t[5]), qty: txt_(t[3]), rcv: /checked/i.test(t[2]) ? 1 : 0 }); });
+    add(h);
+    const pg = (h.match(/href="([^"]*StockTransferItem_page=\d+[^"]*)"/) || [])[1];
+    if (pg) for (let n = 2; n < 30; n++) { const b = items.length; add(crm_(pg.replace(/&amp;/g, '&').replace(/StockTransferItem_page=\d+/, 'StockTransferItem_page=' + n))); if (items.length === b) break; }
+    const cr = txt_(h).match(/Created On\s*([^|]*?)\s*by\s+([^|]+?)\s*\|/) || [];
+    const D = { status: c('Status'), from: c('From Location'), date: c('Created Date'), requestor: c('Requestor'), wo: c('Workorder'), so: c('Service Order'), site: c('Site'), desc: c('Description').slice(0, 600), createdBy: (cr[2] || '').trim(), items: items };
+    if (!DONE.test(D.status)) out.push(Object.assign({}, o, D, { name: o.name, id: o.id, seen: new Date().toISOString() }));
+  });
+  const t = new Date().toISOString(), E = (sn, action, note) => ({ sn: sn, action: action, note: note, by: 'รับของเข้า', time: t });
+  const now = out.map(x => x.name);
+  logLocked_(out.map(x => E(x.name, 'rx', JSON.stringify(x))).concat((S.rx || []).filter(x => now.indexOf(x.name) < 0).map(x => E(x.name, 'rx', '')), [E('rx', 'rxat', newest > top ? newest : top)]));
+  return { ok: true, log: ['ใบรอรับ ' + out.length + ' ใบ' + (reached || !top ? '' : ' (ยังค้นไม่ครบ กดอีกครั้ง)')] };
+}
+
+/* เช็ค CRM -> ชีต: classify every serial of the round (installed / Spare / unsure). Read-only. Runs in batches: the app calls again while more are left */
+function enrichRun_(since) {
+  const round = currentRound_();
+  const todo = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).map(r => r.sn);
+  const WH = 'CPN1', cache = {}, out = [];
+  const SPARE = /spare|สแปร|คืน|เก็บอุปกรณ์กลับ|เก็บกลับ|ยกเลิกใช้งาน/i, INST = /ติดตั้ง|ใช้ 2 ตัว|replace|ทดแทนตัวเสีย/i;
+  const strf = id => cache[id] || (cache[id] = (() => { const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + id), c = n => cell_(h, n).text;
+    return { name: c('Name'), created: c('Created Date'), from: c('From Location'), wo: c('Workorder'), so: c('Service Order'), desc: c('Description') }; })());
+  let errs = 0;
+  for (const sn of todo) {
+    if (late_()) break;
+    try {
+      const h = crm_(CRM_A + '/warehouseManagements/default/list?WarehouseManagementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(sn) + '&WarehouseManagementsSearchForm%5BanyMixedAttributesScope%5D%5B%5D=identityNumber');
+      const t = itemsTable_(h), hd = heads_(t), ix = n => hd.indexOf(n);
+      const rows = rows_html_(t).filter(td => td.length > ix('Identity Number') && k_(txt_(td[ix('Identity Number')])) === k_(sn))
+        .map(td => ({ avail: txt_(td[ix('Available')]), wh: txt_(td[ix('Warehouse')]), id: (td[ix('Stock Transfer')].match(/stockTransfers\/default\/details\?id=(\d+)/) || [])[1] || '' }));
+      const latest = rows[0], ws = rows.filter(r => r.id)[0], st = ws ? strf(ws.id) : null;
+      const o = { sn: sn, crm_wh: latest ? latest.wh : '', strf: st ? st.name : '', strf_date: st ? st.created : '', from: st ? st.from : '', wo: st ? st.wo : '', so: st ? st.so : '', desc: st ? st.desc.slice(0, 500) : '' };
+      const desc = o.desc, set = (res, why) => { o.res = res; o.why = why; };
+      if (!rows.length) set('ไม่มั่นใจ', 'ค้น Serial ในเว็บไม่เจอ');
+      else if (o.crm_wh.indexOf(WH) !== 0) set('ไม่มั่นใจ', 'แถวล่าสุดในเว็บแสดง ' + o.crm_wh + ' (Available ' + latest.avail + ')');
+      else if (!st) set('Spare', 'ไม่มีเลข STRF');
+      else if (o.from.indexOf('BKK6') === 0) set('ไม่มั่นใจ', 'โอนมาจากคลังแผนก O&M น่าจะเป็นเครื่องมือ');
+      else if (o.from.indexOf('ASSET@') === 0) { if (/ติดตั้งปลายทาง/.test(desc) && !/เปลี่ยน/.test(desc)) set('ไม่มั่นใจ', 'โอนกลับจาก ' + o.from + ' แต่ Description เขียนว่าติดตั้ง'); else set('Spare', 'โอนกลับจาก ' + o.from + ' (คืนกลับมา)'); }
+      else if (SPARE.test(desc) && INST.test(desc)) set('ไม่มั่นใจ', 'Description มีทั้งติดตั้งและ Spare ในใบเดียวกัน');
+      else if (SPARE.test(desc)) set('Spare', 'Description ระบุ Spare/คืน');
+      else if (o.wo || o.so) set('ติดตั้ง', 'มี WO/SO ต้องใช้กับงานนี้เท่านั้น');
+      else if (desc) set('ติดตั้ง', 'Description ระบุงาน');
+      else set('ไม่มั่นใจ', 'STRF ไม่มี Description / WO / SO');
+      if (latest && ws && latest !== ws) o.why += '; แถวล่าสุดไม่มี STRF ใช้ STRF ก่อนหน้า';
+      out.push(o);
+    } catch (e) { errs++; }
+    if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); } finally { lock.releaseLock(); } }
+  }
+  if (out.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out); } finally { lock.releaseLock(); } }
+  const left = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).length;
+  return { ok: true, total: todo.length, left: left, errs: errs };
+}
+
+/* ตัดของ: every item queued with "ตัดของเลย" (cutreq), grouped by WO + destination, as cut.js did:
+   WO job -> STRF in the WO (customer -> ASSET@Customer; node -> ASSET@ITEL_Site + Site); no WO -> Stock Transfers > Create to the node Site.
+   Reuse our own open STRF, never touch someone else's, approve once, add items (Install, 1, 1) only if Active in CPN1. Stops early near the time limit (more: true). */
+const TO_SITE_ = [539, 'ASSET@ITEL_Site'];
+function findSite_(text) {
+  const m = String(text).match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
+  const list = crmJson_(CRM_A + '/sites/default/autoComplete?term=' + encodeURIComponent(m[0])).filter(s => s.id);
+  let hit = list.filter(s => String(text).indexOf(String(s.value).trim()) >= 0);
+  if (!hit.length) { const c = list.filter(s => String(s.value).trim().indexOf(m[0]) === 0); if (c.length === 1) hit = c; }
+  hit.sort((a, b) => String(b.value).trim().length - String(a.value).trim().length);
+  if (!hit.length || (hit[1] && String(hit[1].value).trim().length === String(hit[0].value).trim().length)) return null;
+  return [hit[0].id, String(hit[0].value).trim()];
+}
+function cutRun_(only) {
+  const S = state_(), real = {}, nameOf = {};
+  S.items.forEach(i => { real[k_(i.sn)] = i.sn; real[k_(i.sn).replace(/^0+/, '')] = real[k_(i.sn).replace(/^0+/, '')] || i.sn; nameOf[i.sn] = i.name; });
+  const groups = {}, skip = [], log = [], me = crmMe_(), NODE = /[A-Z]{3}-[A-Z0-9]{2,4}/;
+  Object.keys(S.status).forEach(key => {
+    const s = S.status[key], sn = real[key] || key;
+    if (!s.cutreq || s.cut) return;
+    if (only && !only.some(x => sameSn_(x, sn))) return;
+    let wo = s.cutwo || '', dest = s.dest || ''; try { const r = JSON.parse(s.cutreq); wo = r.wo || wo; dest = r.dest || dest; } catch (e) {}
+    wo = String(wo).trim().toUpperCase(); dest = String(dest).trim();
+    const isW = /^WO\d{4}-\d+$/.test(wo), g = isW ? (dest ? wo + ' → ' + dest : wo) : NODE.test(dest) ? 'ปลายทาง ' + dest : '';
+    if (!g) { skip.push(sn); return; }
+    (groups[g] = groups[g] || []).push({ sn: sn, s: s, dest: dest, wo: isW ? wo : '' });
+  });
+  if (skip.length) log.push('✗ ข้าม ' + skip.length + ' ชิ้นที่ไม่มี WO และปลายทางไม่ใช่ Node: ' + skip.join(', '));
+  let more = false;
+  Object.keys(groups).forEach(g => {
+    if (late_()) { more = true; return; }
+    const items = groups[g], isWo = !!items[0].wo, wo = isWo ? items[0].wo : '', dest = items[0].dest, out = [], E = (sn, a, n) => ({ sn: sn, action: a, note: n == null ? '' : String(n), by: 'ระบบตัด', time: new Date().toISOString() });
+    try {
+      let W = null, woId = '';
+      if (isWo) {
+        woId = (wo.match(/-(\d+)$/) || [])[1];
+        const h = crm_(CRM_A + '/workorders/default/details?id=' + woId);
+        if (h.indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
+        W = { customer: cell_(h, 'Customer').text, so: cell_(h, 'Service Order').text };
+      }
+      let kind = '';
+      if (NODE.test(dest)) kind = 'node'; else if (/VPN/i.test(dest)) kind = 'customer';
+      else if (isWo && /^Node\b/i.test(W.customer)) kind = 'node'; else if (isWo && /^SO/i.test(W.so)) kind = 'customer';
+      if (!kind) throw new Error('บอกไม่ได้ว่าปลายทางเป็น Node หรือลูกค้า (ปลายทาง "' + (dest || '-') + '") ไม่เดา ใส่ปลายทางในแอปก่อน');
+      if (!isWo && kind !== 'node') throw new Error('ไม่มี WO และปลายทางไม่ใช่ Node');
+      const site = kind === 'node' ? findSite_(NODE.test(dest) ? dest : W.customer) : null;
+      if (kind === 'node' && !site) throw new Error('หา Site ของ Node ไม่เจอ หรือเจอหลายที่ จาก "' + (dest || W.customer) + '" (ไม่เดา)');
+      const TO = kind === 'node' ? TO_SITE_ : TO_CUST_;
+      const fits = P => P.from === CPN1_[1] && P.to === TO[1] && (isWo ? P.wo === wo : !P.wo) && (kind !== 'node' || P.site === site[1]) && P.by === me && OPEN_.indexOf(P.status) >= 0;
+      let strf = null;
+      const old = items.map(x => x.s).filter(s => s.cutstrf && s.strfid)[0];
+      if (old) { const P = strfRead_(old.strfid); if (fits(P)) strf = { id: old.strfid, name: P.name }; else log.push(g + ': ใบ ' + old.cutstrf + ' ไม่ตรงกับปลายทางนี้ ไม่ใช้'); }
+      for (let n = 1; !strf && n <= 5; n++) strfList_(n).forEach(r => { if (strf || OPEN_.indexOf(r.cells[2]) < 0 || r.cells[3] !== CPN1_[1]) return; const P = strfRead_(r.id); if (fits(P)) strf = { id: r.id, name: P.name }; });
+      if (!strf) {
+        strf = strfCreate_(isWo ? { wo: wo, woId: woId, from: CPN1_, to: TO, site: site, desc: null, apv: CUT_APV_, addr: true }
+          : { wo: '', woId: '', from: CPN1_, to: TO_SITE_, site: site, desc: 'ติดตั้ง ' + items.map(x => nameOf[x.sn]).filter((v, i, a) => v && a.indexOf(v) === i).join(', ') + ' ที่ ' + site[1], apv: CUT_APV_, addr: false });
+        log.push(g + ': เปิดใบ ' + strf.name + (kind === 'node' ? ' (Node ' + site[1] + ')' : ' (ลูกค้า)'));
+      } else log.push(g + ': ใช้ใบ ' + strf.name);
+      logLocked_(items.reduce((a, x) => a.concat([E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id)], isWo ? [E(x.sn, 'cutwo', wo)] : []), []));
+      let P = strfRead_(strf.id);
+      if (P.by !== me) throw new Error(strf.name + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
+      if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
+      if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
+      const bad = [];
+      items.forEach(x => {
+        if (hasSn_(P.sns, x.sn)) return;
+        if (late_()) { more = true; return; }
+        try {
+          const A = assetWhere_(x.sn);
+          if (A.wh !== CPN1_[1]) throw new Error('ตอนนี้อยู่ที่ ' + A.wh + ' ไม่ใช่ CPN1');
+          if (A.avail && A.avail !== '1') throw new Error('Available = ' + A.avail);
+          retAddItem_(strf.id, strf.name, A.wmId, 'Install');
+        } catch (e) { bad.push(x.sn + ': ' + e.message); }
+      });
+      P = strfRead_(strf.id);
+      const really = items.filter(x => hasSn_(P.sns, x.sn));
+      really.forEach(x => out.push(E(x.sn, 'cut'), E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id), E(x.sn, 'strfst', P.status), E(x.sn, 'cutreq', '')));
+      logLocked_(out);
+      log.push((bad.length ? '✗ ' : '✓ ') + g + ' → ' + strf.name + ': ใส่ของแล้ว ' + really.length + '/' + items.length + (bad.length ? ' · ' + bad.join(' · ') : ''));
+    } catch (e) { log.push('✗ ' + g + ': หยุด · ' + e.message); }
+  });
+  if (!Object.keys(groups).length && !skip.length) log.push('ไม่มีคำสั่งตัดที่รออยู่');
+  return { ok: true, log: log, more: more };
 }

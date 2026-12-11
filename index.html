@@ -52,6 +52,7 @@ code{overflow-wrap:anywhere;font-size:13px}
 <main class="wrap">
 <nav class="tabs" id="tabs"></nav><nav class="subtabs" id="subtabs"></nav>
 <section class="tally" id="tally"></section>
+<div id="crmlog"></div>
 <div id="view"></div>
 </main>
 <div class="toast" id="toast"></div>
@@ -99,10 +100,8 @@ let flushing=false;
 async function flush(){if(flushing||!queue.length||!cfg.url)return;flushing=true;const batch=queue.slice(0,50);
   try{await api({action:'log',entries:batch});queue=queue.slice(batch.length);LS.set('queue',queue);lastErr=''}catch(e){lastErr='ส่งไม่ได้ (เก็บไว้ในเครื่อง จะส่งใหม่เอง)'}flushing=false;sync();if(queue.length&&!lastErr)flush()}
 setInterval(flush,5000);setInterval(()=>{if(!queue.length&&document.visibilityState==='visible')load()},30000);
-/* refresh soon after a cut runs in CRM: when coming back to this tab, and every 8 s while something waits for the cut */
+/* refresh when coming back to this tab */
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!queue.length&&cfg.url)load()});
-let rxPoll=0;
-setInterval(()=>{if(!queue.length&&document.visibilityState==='visible'&&(Object.values(S.status).some(s=>s.cutreq)||Date.now()<rxPoll))load()},8000);
 function sync(){$('#rnd').textContent=S.round?'รอบ '+S.round+' · CPN1 '+S.items.length+' รายการ':'';
   $('#sync').textContent=!cfg.url?'ยังไม่ได้ตั้งค่า':lastErr?lastErr:queue.length?`รอส่ง ${queue.length} รายการ…`:loaded?'บันทึกลงชีตแล้ว':'กำลังโหลด…'}
 
@@ -171,10 +170,6 @@ const dest=i=>{const n=nodeOf(i);if(/^[A-Z]{3}-[A-Z]{3}/.test(n))return{k:n.slic
   const v=[...new Set(String(i.desc||'').match(/VPN\d+/g)||[])];if(v.length!==1||(String(i.desc).match(/\b[A-Z]{4,}\d{3,}\b/g)||[]).some(x=>!/^VPN/.test(x)))return null;
   const t=String(i.desc).slice(String(i.desc).indexOf(v[0])+v[0].length).replace(/\b(SO|IN)[\d-]+\b/g,'').replace(/^[\s.\-]+/,'').split(/\s\.\s|\*|เรียน/)[0].trim();return{k:v[0],l:'ปลายทางลูกค้า '+v[0]+(t?' '+t:'')}};
 const CRMHOME='http://203.151.143.173:8080/app/index.php';
-/* reuse the CRM tab this app opened before (by window name) instead of opening another; a tab opened by hand can't be seen */
-function openCrm(){let w=null;try{w=window.open('','cpncrm')}catch(_){}if(!w){window.open(CRMHOME,'_blank');return}
-  let blank=false;try{blank=w.location.href==='about:blank'}catch(_){blank=false}if(blank)w.location.href=CRMHOME;w.focus()}
-document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[data-crm]');if(a){e.preventDefault();openCrm()}});
 /* CPN node sites as named in CRM Sites (checked 2026-12-11); CPN-CPN has two, so it must be picked by full name */
 const SITES=['CPN-CPN ชุมพร','CPN-CPN สถานีรถไฟชุมพร','CPN-MAR สถานีรถไฟมาบอำมฤต','CPN-TSE ท่าแซะ','CPN-PTO ปะทิว','CPN-SWE สถานีรถไฟสวี','CPN-NPO นาโพธิ์','CPN-LSN หลังสวน','CPN-LME สถานีรถไฟละแม'];
 const canon=x=>{x=String(x||'').trim();const c=(x.match(/^[A-Z]{3}-[A-Z]{3}/i)||[''])[0].toUpperCase();if(!c)return x;const o=SITES.filter(z=>z.startsWith(c));
@@ -186,7 +181,7 @@ function subs(a){const g={};for(const i of a){const kk=job(i)||i.strf||'ไม�
   return e.sort((x,y)=>y[1].length-x[1].length).map(([n,l])=>`<div class="sub"><b>${esc(n)}</b> <span class="note">${l.length} ชิ้น${job(l[0])?' · STRF '+esc([...new Set(l.map(i=>i.strf))].join(', ')):''}</span></div>${table(l,rowMode)}`).join('')}
 const same=(a,f)=>{const v=[...new Set(a.map(f))];return v.length===1?v[0]:''};
 const CRM='http://203.151.143.173:8080/app/index.php/stockTransfers/default/list?StockTransfersSearchForm%5BanyMixedAttributes%5D=';
-function cutForm(a){const q=a.filter(i=>st(i).cutreq),sns=esc(a.map(i=>i.sn).join('\n'));if(splitOn[a.map(i=>i.sn).join('\n')])return'<span class="note">เลือกปลายทางแล้วกด "สรุป" ก่อนตัด</span>';return q.length===a.length?`<span class="pill" style="flex:1 1 100%">รอระบบตัด (${q.length} ชิ้น) · ส่งคำสั่งโดย ${esc(st(q[0]).by||'-')} · เปิด CRM แล้วกดบุ๊กมาร์ก "ตัดของใน CRM"</span><a href="${CRMHOME}" data-crm="1" style="padding:8px 12px;border:1px solid #c0392b;color:#c0392b;border-radius:8px;text-decoration:none">เปิด CRM</a><button data-a="uncutreq" data-sns="${sns}">ยกเลิกคำสั่งตัด</button>`:`<button class="cutb" data-a="cutreq" data-sns="${sns}">ตัดของเลย (${a.length})</button>`}
+function cutForm(a){const q=a.filter(i=>st(i).cutreq),sns=esc(a.map(i=>i.sn).join('\n'));if(splitOn[a.map(i=>i.sn).join('\n')])return'<span class="note">เลือกปลายทางแล้วกด "สรุป" ก่อนตัด</span>';return q.length===a.length?`<span class="pill" style="flex:1 1 100%">รอระบบตัด (${q.length} ชิ้น) · ส่งคำสั่งโดย ${esc(st(q[0]).by||'-')}</span><button class="cutb" data-o="cutnow" data-sns="${sns}">ตัดใน CRM ตอนนี้</button><button data-a="uncutreq" data-sns="${sns}">ยกเลิกคำสั่งตัด</button>`:`<button class="cutb" data-a="cutreq" data-sns="${sns}">ตัดของเลย (${a.length})</button>`}
 function gform(a){const raw=a.map(i=>i.sn).join('\n'),sns=esc(raw);let wo=same(a,i=>st(i).cutwo||'')||same(a,i=>i.wo||''),ds=same(a,i=>st(i).dest||'')||a.map(autoDest).find(Boolean)||'';
   let setWo=same(a,i=>st(i).cutwo||''),setDs=same(a,i=>st(i).dest||'');
   /* typed but not sent yet: kept until "ตัดของเลย" */
@@ -204,7 +199,7 @@ function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);nav(tab);
   if(tab!=='count'&&tab!=='ret'&&tab!=='inst'&&stream)camStop();
   if(!cfg.url&&tab!=='settings'){location.hash='#settings';return}
-  const v=$('#view');if(v.dataset.t!==tab){if(stream)camStop();v.innerHTML='';v.dataset.t=tab}
+  const v=$('#view');if(v.dataset.t!==tab){if(stream)camStop();v.innerHTML='';v.dataset.t=tab;if(!crmBusy)$('#crmlog').innerHTML=''}
   if(tab==='count'){
     if(!$('#cam')){v.innerHTML=`<div class="row"><button class="pri" id="camb">เปิดกล้องสแกน</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
       <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
@@ -234,12 +229,14 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     (ent.length?ent.map(([kk,a],n)=>{const nc=a.filter(needCut);return`<div class="grp"><b>${n+1}. ${esc(gl[kk])}</b><span>${a.length} ชิ้น · ${cnt(a)}</span><small>${rk(kk)===0?esc([...new Set(a.map(i=>job(i)||i.strf))].join(', ')):a[0].strf&&job(a[0])?esc([...new Set(a.map(i=>i.strf))].join(', '))+' · '+esc(a[0].desc):esc(a[0].desc)}</small>${hv?`<button data-a="unhideg" data-sns="${esc(a.map(i=>i.sn).join('\n'))}">นำกลับทั้งกลุ่ม (${a.length})</button>`:`${gform(a)}${cutForm(a)}<button data-a="hideg" data-sns="${esc(a.map(i=>i.sn).join('\n'))}">นำออกทั้งกลุ่ม</button>`}</div>${subs(a)}`}).join(''):'<div class="empty">'+(S.items.some(i=>i.res)?'ยังไม่มีของที่ต้องตัด':'ยังไม่มีผลเช็ค CRM ในรอบนี้ (นำเข้าผลเช็คในแท็บนำเข้าเดือนใหม่)')+'</div>')+(!all&&done.length?`<h3>ตัดแล้ว (${done.length})</h3>${table(done,'done')}`:'');
     $('#cv').value=hv?'hid':all?'all':'need';$('#cv').onchange=e=>{filt.c=e.target.value;render()};return}
   if(tab==='apv'){const l=S.items.filter(i=>st(i).cut&&st(i).strfst!=='Approved'),g={};for(const i of l){const kk=st(i).cutstrf||'(ไม่ได้ใส่เลข STRF)';(g[kk]=g[kk]||[]).push(i)}lists.apv=l;
-    v.innerHTML=`<p class="help">ใบ STRF ที่เปิดตัดแล้ว รอผู้อนุมัติ กดเลข STRF เพื่อเปิดใบใน CRM แล้ว approve ตามลำดับ ใบจะหายจากหน้านี้เมื่อสถานะใน CRM เป็น Approved (อัปเดตสถานะโดยกดบุ๊กมาร์ก "เช็คสถานะ STRF" ในหน้า CRM ดูในแท็บตั้งค่า)</p><div class="row"><button data-x="apv">คัดลอกไปวางใน Excel</button></div>`+
+    v.innerHTML=`<p class="help">ใบ STRF ที่เปิดตัดแล้ว รอผู้อนุมัติ กดเลข STRF เพื่อเปิดใบใน CRM แล้ว approve ตามลำดับ ใบจะหายจากหน้านี้เมื่อกดเช็คแล้วสถานะใน CRM เป็น Approved</p><div class="row"><button class="pri" data-o="sync">เช็คสถานะใน CRM</button><button data-x="apv">คัดลอกไปวางใน Excel</button></div>`+
     (l.length?Object.entries(g).map(([kk,a])=>{const x=st(a[0]);return`<div class="grp"><b>${/^STRF-/.test(kk)?`<a href="${st(a[0]).strfid?'http://203.151.143.173:8080/app/index.php/stockTransfers/default/details?id='+encodeURIComponent(st(a[0]).strfid):CRM+encodeURIComponent(kk)}" target="_blank" rel="noopener">${esc(kk)}</a>`:esc(kk)}</b><span class="pill p-cut">สถานะใน CRM: ${esc(st(a[0]).strfst||'ยังไม่ได้เช็ค')}</span><span>${a.length} ชิ้น · บันทึกโดย ${esc(x.by||'-')} · ${esc((x.time||'').slice(0,10))}</span><small>${esc([x.cutwo&&'WO '+x.cutwo,destOf(a[0])&&'ปลายทาง '+destOf(a[0])].filter(Boolean).join(' · ')||job(a[0])||'')}</small></div>${table(a,'done')}`}).join(''):'<div class="empty">ไม่มีใบที่รอ Approve</div>');return}
   if(tab==='lost'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
   if(tab==='extra'){v.innerHTML=`<p class="help">Serial ที่เจอในคลังแต่ไม่อยู่ในรายการรอบนี้</p>`+(S.extras.length?`<table class="stack"><thead><tr><th>Serial</th><th>เวลา</th><th>โดย</th><th></th></tr></thead><tbody>${S.extras.map(x=>`<tr><td class="sn">${esc(x.sn)}</td><td>${esc(new Date(x.time).toLocaleString('th-TH'))}</td><td>${esc(x.by)}</td><td><button data-a="delextra" data-sn="${esc(x.sn)}">ลบ</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">ยังไม่มี</div>');return}
   if(tab==='import'){v.innerHTML=`<p class="help">เลือกไฟล์ตารางตรวจนับเดือนใหม่ (.xlsx) แอปจะดึงชีต ZASS เฉพาะคลังที่กำหนด แล้วสร้างรอบใหม่ ผลตรวจและผล CRM ของ Serial เดิมจะยกมาให้</p>
     <div class="row"><input type="file" id="xf" accept=".xlsx,.xls" class="grow"></div><div class="row"><label>คลัง <input id="xwh" value="CPN1" size="6"></label><label>ชื่อรอบ <input id="xr" size="10" placeholder="เช่น 2570-01"></label></div><div id="xp"></div>
+    <h3>เช็คผล CRM ของรอบนี้</h3><p class="help">ระบบเข้า CRM ไล่ค้น Serial ของรอบนี้แล้วเขียนผล (ติดตั้ง / Spare / ไม่มั่นใจ) ลงชีตเอง อ่านอย่างเดียว ของเยอะจะทำเป็นชุดๆ ต่อกันเอง ปล่อยหน้านี้เปิดไว้จนเสร็จ</p>
+    <div class="row"><button class="pri" data-o="enr">เช็คเฉพาะที่ยังไม่เคยเช็ค</button><button data-o="enrall">เช็คใหม่ทุกตัว</button></div>
     <h3>นำเข้าผลเช็ค CRM จากไฟล์ Excel</h3><p class="help">ใช้เมื่อมีไฟล์ผลเช็คที่ทำไว้แล้ว (ไฟล์ "เช็คของ_CPN1_…" ชีต "ทั้งหมด") จะเขียน STRF / WO / SO / Description / ผล ลงรอบปัจจุบัน ไม่ต้องเช็ค CRM ใหม่</p>
     <div class="row"><input type="file" id="rf" accept=".xlsx" class="grow"></div><div id="rp"></div>`;
     $('#xf').onchange=readX;$('#rf').onchange=readR;return}
@@ -247,23 +244,15 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     const all=S.rx||[],l=all.filter(x=>/^Pending/i.test(x.status||'')&&(x.items||[]).length).sort((a,b)=>String(b.name).localeCompare(String(a.name))),hid=all.length-l.length;
     v.innerHTML=`<p class="help">ใบ STRF ที่คลังอื่นโอนเข้า CPN1-คลังชุมพร อยู่ในขั้น Pending (ยังไม่ Approved) และมีของในใบ กดเลขใบเพื่อเปิดใน CRM</p>
     <div class="row"><button class="pri" data-o="rxup">อัพเดท</button><span class="note">${S.rxAt?'ดึงจาก CRM ล่าสุด '+esc(new Date(S.rxAt).toLocaleString('th-TH')):'ยังไม่เคยดึงจาก CRM'}${hid?' · ซ่อน '+hid+' ใบ (ยังไม่ Pending หรือไม่มีของ)':''}</span></div>
-    <p class="help">กดอัพเดท แอปจะเปิดหน้า CRM ให้ ในหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์ก "รับของเข้า" (ดูในแท็บตั้งค่า) แล้วกลับมาหน้านี้ รายการจะอัปเดตเอง</p>`+
+    <p class="help">กดอัพเดท ระบบจะเข้า CRM ไปดึงใบให้เอง (อ่านอย่างเดียว)</p>`+
     (S.rx===undefined||!Array.isArray(S.rx)?'<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>':
     l.length?l.map(x=>`<div class="grp"><b><a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)}</a></b><span class="pill p-cut">${esc(x.status)}</span><span>จาก ${esc(x.from)} · ${esc(x.date||'')} · ${(x.items||[]).length} รายการ</span><small>${esc([x.wo&&'WO '+x.wo,x.so&&'SO '+x.so,x.site&&'Site '+x.site,x.requestor&&'ผู้ขอ '+x.requestor].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(x.desc||'')}</small></div>
       <table class="stack"><thead><tr><th>ชื่อ</th><th>Serial</th><th>จำนวน</th><th>RCV</th></tr></thead><tbody>${(x.items||[]).map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.sn)}</td><td>${esc(t.qty)}</td><td>${t.rcv?'✓':''}</td></tr>`).join('')}</tbody></table>`).join(''):'<div class="empty">ไม่มีใบที่รอรับ</div>');return}
   if(tab==='ret'){retView(v);return}
   if(tab==='inst'){instView(v);return}
-  if(tab==='settings'){const bm=`javascript:(()=>{const s=document.createElement('script');s.src='${location.origin+location.pathname.replace(/[^/]*$/,'')}enrich.js?'+Date.now();document.body.appendChild(s)})()`;
-    v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>
-    <h3>ปุ่มเช็ค STRF/WO ใน CRM (ไม่ต้องใช้ AI)</h3><p class="help">บนคอม: ลากลิงก์นี้ไปวางที่แถบบุ๊กมาร์ก แล้วเวลาจะเช็ค ให้เปิดหน้า CRM ที่ล็อกอินแล้ว กดบุ๊กมาร์กนี้ มันจะไล่ค้น Serial ของรอบนี้แล้วเขียนผลลงชีตเอง ครั้งแรกจะถามลิงก์ Web app และ PIN</p>
-    <p><a href="${esc(bm)}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็ค CRM → ชีต</a></p><details><summary class="note">หรือคัดลอกโค้ดไปสร้างบุ๊กมาร์กเอง</summary><code>${esc(bm)}</code></details>
-    <h3>ปุ่มเช็คสถานะ STRF (หน้ารอ Approve)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์กเหมือนกัน เปิดหน้า CRM แล้วกด มันจะอ่านสถานะใบ STRF ที่รอ Approve จาก CRM (อ่านอย่างเดียว) แล้วเขียนลงชีต ใบที่ Approved แล้วจะหายจากหน้ารอ Approve</p>
-    <p><a href="${esc(bm.replace('enrich.js','sync.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">เช็คสถานะ STRF</a></p>
-    <h3>ปุ่มตัดของใน CRM (ทำงานจริงใน CRM)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์ก เปิดหน้า CRM ที่ล็อกอินแล้วกด มันจะแสดงรายการที่กด "ตัดของเลย" ไว้ก่อน ยังไม่ทำอะไรจนกว่าจะกด "เริ่มตัด" แล้วจะเปิด STRF จาก WO, Approve ครั้งแรก, ใส่ของทีละ Serial พร้อมแถบความคืบหน้า เสร็จแล้วบันทึกกลับลงชีต ของที่ไม่มี WO จะเปิดใบไปที่ Node ปลายทาง (ต้องมีรหัส Node เช่น CPN-SWE)</p>
-    <p><a href="${esc(bm.replace('enrich.js','cut.js'))}" style="display:inline-block;padding:10px 14px;background:#c0392b;color:#fff;border-radius:8px;text-decoration:none">ตัดของใน CRM</a></p>
-    <h3>ปุ่มรับของเข้า (แท็บรับของเข้า)</h3><p class="help">ลากไปวางที่แถบบุ๊กมาร์กเหมือนกัน เปิดหน้า CRM แล้วกด มันจะค้นใบ STRF ที่โอนเข้า CPN1 และยังไม่ Approved (อ่านอย่างเดียว ไม่แก้อะไรใน CRM) แล้วเขียนลงชีต ใช้ครั้งแรกต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</p>
-    <p><a href="${esc(bm.replace('enrich.js','rx.js'))}" style="display:inline-block;padding:10px 14px;background:var(--blue);color:#fff;border-radius:8px;text-decoration:none">รับของเข้า</a></p>`;
-    $('#cf').insertAdjacentHTML('afterend',`<h3>เชื่อม CRM ผ่านชีต (ไม่ต้องใช้บุ๊กมาร์ก)</h3><p class="help">ใส่ CRM_USER และ CRM_PASS ใน Apps Script > Project Settings > Script Properties ก่อน แล้วกดทดสอบ (อ่านอย่างเดียว)</p><div class="row"><button data-o="crmtest">ทดสอบเชื่อม CRM</button></div><div id="crmt"></div>`);
+  if(tab==='settings'){
+    v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>`;
+    $('#cf').insertAdjacentHTML('afterend',`<h3>เชื่อม CRM ผ่านชีต</h3><p class="help">ใส่ CRM_USER และ CRM_PASS ใน Apps Script > Project Settings > Script Properties ก่อน แล้วกดทดสอบ (อ่านอย่างเดียว)</p><div class="row"><button data-o="crmtest">ทดสอบเชื่อม CRM</button></div><div id="crmt"></div>`);
     $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
   location.hash='#count'}
 
@@ -366,6 +355,23 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button[dat
     try{await api({action:'log',entries:[{sn:x.id,action:'inst',note:JSON.stringify(x),by:cfg.name||'',time:x.time}]})}catch(err){toast('บันทึกลงชีตไม่ได้: '+err);return}
     (S.inst=S.inst||[]).push(x);idr={sns:[],vpn:'',wo:''};idSave();$('#ivpn').value='';$('#iwo').value='';instDraw();instCall({action:'inst_run',id:x.id},b);return}});
 
+/* ---------- CRM work done by the sheet (no bookmarklet): one runner, shows progress and the result above the page ---------- */
+let crmBusy=false;
+async function flushNow(){for(let i=0;i<40&&queue.length;i++){await flush();if(queue.length)await new Promise(r=>setTimeout(r,500))}if(queue.length)throw 'ส่งข้อมูลลงชีตไม่ได้'}
+const crmShow=(h,bad)=>{$('#crmlog').innerHTML=`<div class="card"${bad?' style="border-color:var(--bad)"':''}>${h}<div class="row" style="margin:6px 0 0"><button data-o="crmclose">ปิด</button></div></div>`};
+async function crmRun(body,label){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const log=[];let n=0;
+  const t0=Date.now(),tick=setInterval(()=>{if(crmBusy)$('#crmlog').innerHTML=`<div class="card"><b>${esc(label)}</b> · กำลังทำใน CRM… ${Math.round((Date.now()-t0)/1000)} วินาที${n?' (รอบ '+(n+1)+')':''}<div class="note">ทำต่อได้ ไม่ต้องรอ แต่อย่าปิดหน้านี้</div></div>`},1000);
+  try{await flushNow();for(;;){const j=await api(body);log.push(...(j.log||[]));if(!j.more||++n>=6)break}
+    crmShow(`<b>${esc(label)} เสร็จแล้ว</b>`+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)))}
+  catch(err){crmShow(`<b style="color:var(--bad)">${esc(label)} ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
+  finally{clearInterval(tick);crmBusy=false;load()}}
+async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const since=all?new Date().toISOString():'';let total=null,left=0,errs=0,stuck=0;
+  try{for(let r=0;r<40;r++){$('#crmlog').innerHTML=`<div class="card"><b>เช็คผล CRM</b> · ${total==null?'กำลังเริ่ม…':`เหลือ ${left} จาก ${total} ตัว`}<div class="note">ทำเป็นชุด ชุดละประมาณ 4 นาที อย่าปิดหน้านี้</div></div>`;
+      const j=await api({action:'crm_enrich',since});if(total==null)total=j.total;errs+=j.errs||0;stuck=j.left>=left&&r>0?stuck+1:0;left=j.left;if(!left||stuck>=2)break}
+    crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
+  catch(err){crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
+  finally{crmBusy=false;load()}}
+
 let xItems=null,xFile='';
 async function readR(e){const f=e.target.files[0];if(!f)return;const P=$('#rp');P.innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';
   try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
@@ -386,14 +392,14 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
   $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button></div></div>`;
   $('#xgo').onclick=async()=>{const r=$('#xr').value.trim();if(!r){toast('ใส่ชื่อรอบก่อน');return}$('#xgo').disabled=true;$('#xgo').textContent='กำลังนำเข้า…';
     try{const j=await api({action:'import',round:r,file:xFile,items:xItems});
-      $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว (ใช้ปุ่มบุ๊กมาร์กในหน้าตั้งค่า)</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
+      $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว (กด "เช็คเฉพาะที่ยังไม่เคยเช็ค" ด้านบน)</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
     catch(err){toast('นำเข้าไม่สำเร็จ: '+err);$('#xgo').disabled=false;$('#xgo').textContent='นำเข้าเป็นรอบใหม่'}}}
 
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
   if(a==='cutreq'){const g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),ds=g.querySelector('[data-gdest]').value.trim();if(!wo&&!ds){toast('ใส่ WO หรือปลายทางก่อน');return}
     if(!wo&&b.dataset.ok!=='1'){b.dataset.ok='1';b.dataset.t=b.textContent;b.textContent='ไม่มี WO · กดอีกครั้งเพื่อยืนยัน';b.style.background='#e67e22';toast('กลุ่มนี้ไม่มี WO ระบบจะเปิดใบจากเมนู Stock Transfer ไปที่ Node ปลายทาง ถ้าถูกต้อง กดปุ่มอีกครั้ง');setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent=b.dataset.t;b.style.background=''}},8000);return}
-    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));delete drafts['cutwo|'+b.dataset.sns];delete drafts['dest|'+b.dataset.sns];openCrm();toast(`ส่งคำสั่งตัด ${sns.length} ชิ้นแล้ว · ในหน้า CRM ที่เปิดขึ้น กดบุ๊กมาร์ก "ตัดของใน CRM"`);return}
+    const sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));delete drafts['cutwo|'+b.dataset.sns];delete drafts['dest|'+b.dataset.sns];crmRun({action:'crm_cut',sns},'ตัดของใน CRM '+sns.length+' ชิ้น');return}
   if(a==='split'){const raw=b.dataset.sns,sns=raw.split('\n'),g=b.closest('.grp'),wo=g.querySelector('[data-gwo]').value.trim(),list=[],sum={};
     for(const sn of sns){const v=idest[sn];if(!v)continue;if(/^VPN$/i.test(v)||(/^VPN/i.test(v)&&!/^VPN\d+/i.test(v))){toast('ใส่เลข VPN ของ '+sn+' ให้ถูกก่อน');return}
       list.push([sn,'dest',v]);if(wo)list.push([sn,'cutwo',wo]);sum[v]=(sum[v]||0)+1}
@@ -405,8 +411,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(a==='apvall'){actMany(b.dataset.sns.split('\n').map(s=>[s,'apv','1']));toast('Approved แล้ว');return}
   if(a==='cutall'){for(const s of b.dataset.sns.split('\n'))act(s,'cut');toast('ตัดแล้วทั้งกลุ่ม');return}
   if(a)act(sn,a);
+  if(b.dataset.o==='crmclose'){$('#crmlog').innerHTML='';return}
   if(b.dataset.o==='crmtest'){const o=$('#crmt');o.innerHTML='<div class="note">กำลังทดสอบ…</div>';api({action:'crm_test'}).then(j=>{o.innerHTML=`<div class="card"><b>เชื่อม CRM ได้</b><div>ล็อกอินเป็น: ${esc(j.me)}</div><div class="note">ใบล่าสุดใน CRM: ${esc((j.latest||[]).join(' · '))}</div></div>`}).catch(err=>{o.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`});return}
-  if(b.dataset.o==='rxup'){rxPoll=Date.now()+180000;load();openCrm();toast('เปิด CRM แล้ว กดบุ๊กมาร์ก "รับของเข้า" ในหน้า CRM');return}
+  if(b.dataset.o==='rxup'){crmRun({action:'crm_rx'},'ดึงใบที่โอนเข้า CPN1');return}
+  if(b.dataset.o==='sync'){crmRun({action:'crm_sync'},'เช็คสถานะใบ STRF');return}
+  if(b.dataset.o==='cutnow'){crmRun({action:'crm_cut',sns:b.dataset.sns.split('\n')},'ตัดของใน CRM');return}
+  if(b.dataset.o==='enr'||b.dataset.o==='enrall'){crmEnrich(b.dataset.o==='enrall');return}
   if(b.dataset.o==='imp'){const L=LS.get('scans2',[]);let f=0,x=0;for(const o of L){const c=String(o&&o.c!=null?o.c:o).trim();if(!c)continue;const it=find(c);
       if(it){if(cur(it)!=='found'){act(it.sn,'found')}f++}else if(!tray.includes(c)&&!S.extras.some(y=>k(y.sn)===k(c))){tray.unshift(c);x++}}
     LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}
