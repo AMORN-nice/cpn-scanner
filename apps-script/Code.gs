@@ -637,8 +637,18 @@ function rxRun_() {
 
 /* เช็ค CRM -> ชีต: classify every serial of the round (installed / Spare / unsure). Read-only. Runs in batches: the app calls again while more are left */
 function enrichRun_(since) {
-  const round = currentRound_();
-  const todo = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).map(r => r.sn);
+  /* one check at a time: if the phone dropped a call, that call may still be running on the server; a 2nd parallel run would fight it for the CRM login */
+  const C = CacheService.getScriptCache(), busy = +(C.get('enrrun') || 0);
+  if (busy && Date.now() - busy < 380000) return { ok: true, busy: true, left: -1, total: -1, errs: 0 };
+  C.put('enrrun', String(Date.now()), 400);
+  try { return enrichBatch_(since, C); } finally { C.remove('enrrun'); }
+}
+function enrichBatch_(since, C) {
+  const round = currentRound_(), need = r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since));
+  const all = rows_(SH_ITEMS, ITEM_COLS), done0 = all.filter(r => r.round === round).length - all.filter(need).length, size = all.filter(r => r.round === round).length;
+  /* serials that failed last time go to the back, so they don't eat every batch */
+  const bad = JSON.parse(C.get('enrbad') || '[]'), badNow = [];
+  const todo = all.filter(need).map(r => r.sn).sort((a, b) => (bad.indexOf(a) >= 0) - (bad.indexOf(b) >= 0));
   const WH = 'CPN1', cache = {}, out = [];
   const SPARE = /spare|สแปร|คืน|เก็บอุปกรณ์กลับ|เก็บกลับ|ยกเลิกใช้งาน/i, INST = /ติดตั้ง|ใช้ 2 ตัว|replace|ทดแทนตัวเสีย/i;
   /* AMORN 2026-12-11: check by STRF. Read the whole STRF once (all its serials), log its item list (strfi), then check its other serials next */
@@ -652,7 +662,7 @@ function enrichRun_(since) {
   for (ei = 0; ei < todo.length; ei++) {
     const sn = todo[ei];
     if (late_()) break;
-    prog_('เช็ค ' + sn + ' (' + (ei + 1) + '/' + todo.length + ' ในชุดนี้)', ei / todo.length);
+    prog_('เช็คแล้ว ' + Math.min(size, done0 + ei) + ' จาก ' + size + ' ตัว · กำลังเช็ค ' + sn, (done0 + ei) / Math.max(1, size));
     try {
       const h = crm_(CRM_A + '/warehouseManagements/default/list?WarehouseManagementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(sn) + '&WarehouseManagementsSearchForm%5BanyMixedAttributesScope%5D%5B%5D=identityNumber');
       const t = itemsTable_(h), hd = heads_(t), ix = n => hd.indexOf(n);
@@ -673,12 +683,13 @@ function enrichRun_(since) {
       else set('ไม่มั่นใจ', 'STRF ไม่มี Description / WO / SO');
       if (latest && ws && latest !== ws) o.why += '; แถวล่าสุดไม่มี STRF ใช้ STRF ก่อนหน้า';
       out.push(o);
-    } catch (e) { errs++; }
+    } catch (e) { errs++; badNow.push(sn); }
     if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); if (strfi.length) log_(strfi.splice(0)); } finally { lock.releaseLock(); } }
   }
   if (out.length || strfi.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { if (out.length) enrich_(out); if (strfi.length) log_(strfi); } finally { lock.releaseLock(); } }
-  const left = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round && (!r.enriched_at || (since && r.enriched_at < since))).length;
-  return { ok: true, total: todo.length, left: left, errs: errs };
+  const still = rows_(SH_ITEMS, ITEM_COLS).filter(need).map(r => r.sn), left = still.length;
+  C.put('enrbad', JSON.stringify(bad.concat(badNow).filter((x, i, a) => a.indexOf(x) === i && still.indexOf(x) >= 0).slice(0, 300)), 21600);
+  return { ok: true, total: size, done: size - left, left: left, errs: errs };
 }
 
 /* ตัดของ: every item queued with "ตัดของเลย" (cutreq), grouped by WO + destination, as cut.js did:

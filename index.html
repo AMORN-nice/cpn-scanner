@@ -406,13 +406,18 @@ async function crmRun(body,label){if(crmBusy){toast('กำลังทำงา
   catch(err){crmShow(`<b style="color:var(--bad)">${esc(label)} ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
   finally{tick();crmBusy=false;load()}}
 async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;/* "เช็คใหม่ทุกตัว" keeps its start time until it finishes, so pressing again continues instead of starting over */
-  const old=LS.get('enrSince','');const since=all?(old&&Date.now()-Date.parse(old)<864e5?old:new Date().toISOString()):'';if(all)LS.set('enrSince',since);let total=null,left=0,errs=0,stuck=0,stop=null,fails=0;
-  try{for(let r=0;r<40;r++){if(stop)stop();stop=progStart('เช็คผล CRM',()=>total==null?'':`· เหลือ ${left} จาก ${total} ตัว`);
-      let j;try{j=await api({action:'crm_enrich',since});fails=0}catch(err){if(!/fetch|network|load/i.test(String(err))||++fails>3)throw err;await new Promise(z=>setTimeout(z,8000));continue}if(total==null)total=j.total;errs+=j.errs||0;stuck=j.left>=left&&r>0?stuck+1:0;left=j.left;if(!left||stuck>=2)break}
+  const old=LS.get('enrSince','');const since=all?(old&&Date.now()-Date.parse(old)<864e5?old:new Date().toISOString()):'';if(all)LS.set('enrSince',since);let total=null,done=0,left=0,errs=0,stuck=0,fails=0,waits=0,wl=null;
+  /* one progress box for the whole check (it used to restart every batch, which looked like starting over); keep the phone screen on while checking */
+  try{wl=await navigator.wakeLock?.request('screen')}catch(_){}
+  const stop=progStart('เช็คผล CRM',()=>total==null?'':`· เช็คแล้ว ${done} จาก ${total} ตัว`);const nap=ms=>new Promise(z=>setTimeout(z,ms));
+  try{for(let r=0;r<60;r++){
+      let j;try{j=await api({action:'crm_enrich',since});fails=0}catch(err){if(!/fetch|network|load/i.test(String(err))||++fails>3)throw err;await nap(8000);continue}
+      if(j.busy){if(++waits>20)throw 'ชุดก่อนหน้ายังทำงานค้างอยู่ที่ชีต รอ 5 นาทีแล้วกดใหม่';await nap(20000);continue}waits=0;
+      stuck=total!=null&&j.left>=left?stuck+1:0;total=j.total;errs+=j.errs||0;left=j.left;done=j.done??total-left;if(!left||stuck>=2)break}
     if(all&&!left)localStorage.removeItem('enrSince');
-    if(stop){stop();stop=null}crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
-  catch(err){if(stop){stop();stop=null}crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
-  finally{if(stop)stop();crmBusy=false;load()}}
+    crmShow(`<b>เช็คผล CRM เสร็จแล้ว</b><div>${left?`เหลือ ${left} ตัวที่เช็คไม่ได้ กดอีกครั้งเพื่อลองใหม่`:'ครบทุกตัว'}${errs?' · ผิดพลาด '+errs+' ครั้ง':''}</div>`,!!left)}
+  catch(err){crmShow(`<b style="color:var(--bad)">เช็คผล CRM ไม่สำเร็จ: ${esc(String(err))}</b><div class="note">ผลที่เช็คไปแล้วบันทึกไว้แล้ว กดอีกครั้งจะทำต่อจากที่ค้าง</div>`,true)}
+  finally{stop();try{wl&&wl.release()}catch(_){}crmBusy=false;load()}}
 
 /* ---------- setup link for the team: #setup=<web app url, base64url> -> asks only name + PIN ---------- */
 const b64u=t=>btoa(unescape(encodeURIComponent(t))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
