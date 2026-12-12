@@ -1057,7 +1057,13 @@ function cabJob_(b, me, pg, log, tag) {
   if ((b.pv || 1) < 2) {
     cabPlan_(b).forEach(f => {
       const miss = f.pieces.filter(q => !b.steps.some(s => s.wave === f.wave && s.kind === f.kind && s.wo === f.wo && s.pieces.some(p => p.lo === q.lo && p.hi === q.hi)));
-      if (miss.length && f.wave > 1) b.steps.push({ wave: f.wave, kind: f.kind, wo: f.wo, pieces: miss });
+      if (!miss.length || f.wave < 2) return;
+      /* a RET already made must not get a twin: add the piece to it by hand (AMORN 2026-12-12: a returned doc can take more lines), so stop and say so */
+      const same = b.steps.filter(s => s.wave === f.wave && s.kind === f.kind && s.wo === f.wo);
+      const open = same.filter(s => !s.mcid)[0];
+      if (open) { open.pieces = open.pieces.concat(miss); return; }
+      if (f.kind === 'RET' && same.length) throw new Error('แผนใหม่ต้องคืนเพิ่ม ' + miss.map(q => q.hi + '-' + q.lo).join(', ') + ' ใน ' + same.map(s => s.mc).join(', ') + ' ให้เพิ่มบรรทัดในใบเดิมเอง แล้วบอก Claude แก้ข้อมูลงาน');
+      b.steps.push({ wave: f.wave, kind: f.kind, wo: f.wo, pieces: miss });
     });
     b.steps = b.steps.map((s, i) => [s, i]).sort((x, y) => x[0].wave - y[0].wave || x[1] - y[1]).map(x => x[0]);
     b.pv = 2;
