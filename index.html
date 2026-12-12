@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0b8a5f">
 <meta name="apple-mobile-web-app-title" content="คลัง CPN">
+<script>/* theme: auto (follow phone) / light / dark, chosen in ตั้งค่า */function applyTheme(t){document.documentElement.style.colorScheme=t==='dark'?'dark':t==='light'?'light':'light dark'}try{applyTheme(JSON.parse(localStorage.getItem('theme'))||'auto')}catch(_){}</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#111,#e8ebf5);--mut:light-dark(#5b6275,#98a0b5);--zone:light-dark(#eef7f2,#12201a);--line:light-dark(#dbe7e0,#26382f);--blue:light-dark(#0b8a5f,#22a874);--ok:light-dark(#16794a,#3ccf86);--bad:light-dark(#c2261b,#ff6b5e);--cut:light-dark(#a35d00,#ffb347)}
@@ -294,6 +295,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
       $('#cf').insertAdjacentHTML('afterend',`<h3>ชวนลูกทีมใช้แอป</h3><p class="help">ส่งลิงก์นี้ (หรือให้สแกน QR) ลูกทีมเปิดแล้วใส่แค่ชื่อกับ PIN ส่ง PIN ให้แยกต่างหาก ลิงก์นี้ไม่มี PIN อยู่ข้างใน ส่งให้เฉพาะคนที่ไว้ใจ</p>
       <div class="row"><input class="grow" readonly value="${esc(link)}" id="invl"><button data-o="invcopy">คัดลอกลิงก์</button></div><div id="invqr" style="margin:8px 0"></div>`);
       qrInto($('#invqr'),link)}
+    {const th=LS.get('theme','auto');$('#cf').insertAdjacentHTML('afterend',`<h3>หน้าตาแอป</h3><div class="row">${[['auto','ตามมือถือ'],['light','โหมดสว่าง'],['dark','โหมดมืด']].map(([k,l])=>`<button data-o="theme" data-v="${k}"${th===k?' class="pri"':''}>${l}</button>`).join('')}</div>`)}
     $('#cf').insertAdjacentHTML('afterend',`<h3>เชื่อม CRM ผ่านชีต</h3><p class="help">ใส่ CRM_USER และ CRM_PASS ใน Apps Script > Project Settings > Script Properties ก่อน แล้วกดทดสอบ (อ่านอย่างเดียว)</p><div class="row"><button data-o="crmtest">ทดสอบเชื่อม CRM</button></div><div id="crmt"></div>`);
     $('#cf').onsubmit=e=>{e.preventDefault();cfg={url:$('#cu').value.trim(),pin:$('#cp').value.trim(),name:$('#cn').value.trim()};LS.set('cfg',cfg);toast('บันทึกแล้ว');loaded=false;load().then(()=>{if(!lastErr){location.hash='#count'}else toast('ต่อชีตไม่ได้: '+lastErr)})};return}
   location.hash='#count'}
@@ -532,6 +534,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(a)act(sn,a);
   if(b.dataset.o==='invcopy'){try{await navigator.clipboard.writeText($('#invl').value);toast('คัดลอกลิงก์แล้ว')}catch(_){$('#invl').select();toast('กดค้างแล้วคัดลอกเอง')}return}
   if(b.dataset.o==='xall'||b.dataset.o==='xsel'||b.dataset.o==='x1'){const l=b.dataset.o==='xall'?S.extras.map(x=>x.sn):b.dataset.o==='x1'?[b.dataset.sn]:[...xSel];if(!l.length){toast('เลือกตัวที่จะเช็คก่อน');return}xCheck(l);xSel.clear();render();return}
+  if(b.dataset.o==='theme'){LS.set('theme',b.dataset.v);applyTheme(b.dataset.v);render();return}
   if(b.dataset.o==='crmclose'){$('#crmlog').innerHTML='';return}
   if(b.dataset.o==='crmtest'){const o=$('#crmt');o.innerHTML='<div class="note">กำลังทดสอบ…</div>';api({action:'crm_test'}).then(j=>{o.innerHTML=`<div class="card"><b>เชื่อม CRM ได้</b><div>ล็อกอินเป็น: ${esc(j.me)}</div><div class="note">ใบล่าสุดใน CRM: ${esc((j.latest||[]).join(' · '))}</div></div>`}).catch(err=>{o.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`});return}
   if(b.dataset.o==='rxup'){crmRun({action:'crm_rx'},'ดึงใบที่โอนเข้า CPN1');return}
