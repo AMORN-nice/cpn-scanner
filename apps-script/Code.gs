@@ -848,6 +848,7 @@ function crmFind_(sn) {
  * After a doc is made, the server presses Approve twice with AMORN's own login (AMORN asked); the next 2 approvals are other people.
  * ===================================================================== */
 const CAB_CONTRACTORS_ = { '3383': 'ห้างหุ้นส่วนจำกัด ปรีดิยาธร เทเลคอม' };
+const CAB_OK_ST_ = ['Initial', 'Pending Confirmation', 'Pending Verification', 'Pending Approval', 'Approved'];
 const CAB_MT_ = { REQ: 'Z01_REQ_for_Project', RET: 'Z02_RET_for_Project' };
 function cabAll_() { return state_().cab || []; }
 function cabSave_(b) {
@@ -893,7 +894,8 @@ function cabPlan_(b) {
   if (all.length === 1) return [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
   const steps = [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
   const back = all.filter(s => s.wo !== w1);
-  if (back.length) steps.push({ wave: 2, kind: 'RET', wo: w1, pieces: back.map(s => ({ lo: s.lo, hi: s.hi, to: s.wo })) });
+  /* at most 10 lines a doc: the doc page shows 10 item rows, more could not be counted (a line could be added twice) */
+  for (let i = 0; i < back.length; i += 10) steps.push({ wave: 2, kind: 'RET', wo: w1, pieces: back.slice(i, i + 10).map(s => ({ lo: s.lo, hi: s.hi, to: s.wo })) });
   const others = []; back.forEach(s => { if (s.wo && others.indexOf(s.wo) < 0) others.push(s.wo); });
   others.forEach(w => steps.push({ wave: 3, kind: 'REQ', wo: w, pieces: back.filter(s => s.wo === w).map(s => ({ lo: s.lo, hi: s.hi })) }));
   return steps;
@@ -924,9 +926,17 @@ const ferr_ = r => {
 };
 const woId_ = wo => { const id = (String(wo).match(/-(\d+)$/) || [])[1]; if (!id) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo); return id; };
 function mcIdsOnWo_(woId) {
-  let h = crm_(CRM_A + '/workorders/default/details?id=' + woId); const i = h.indexOf('DetailsAndRelationsView'); if (i < 0) throw new Error('อ่านหน้า WO ไม่ได้'); h = h.slice(i);
-  const o = {}; const re = /materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</g; let m;
-  while ((m = re.exec(h))) o[m[1]] = m[2];
+  /* the WO page's Materials Controls box: 10 docs a page, oldest first, so a new doc is on the LAST page (WO 218337 has 2 pages) */
+  const box = h => { const i = h.indexOf('MaterialsControlsForWorkorderRelatedListView'); if (i < 0) return null; const k = h.indexOf('class="keys"', i); return h.slice(i, k < 0 ? h.length : h.indexOf('</div>', k)); };
+  const h = crm_(CRM_A + '/workorders/default/details?id=' + woId), b1 = box(h);
+  if (b1 == null) throw new Error('อ่านกล่อง Materials Controls ในหน้า WO ไม่ได้');
+  const o = {}, take = b => { const re = /materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</g; let m; while ((m = re.exec(b))) o[m[1]] = m[2]; };
+  take(b1);
+  const last = (b1.match(/<li class="last[^"]*"><a href="([^"]*MaterialsControl_page=(\d+))"/) || []);
+  if (last[1]) for (let pg = 2; pg <= Math.min(+last[2], 20); pg++) {
+    const b = box(crm_(last[1].replace(/&amp;/g, '&').replace(/^https?:\/\/[^/]+/, '').replace(/MaterialsControl_page=\d+/, 'MaterialsControl_page=' + pg)));
+    if (b == null) throw new Error('อ่านหน้า ' + pg + ' ของกล่อง Materials Controls ไม่ได้'); take(b);
+  }
   return o;
 }
 function mcRead_(id) {
@@ -1017,7 +1027,10 @@ function cabRunAll_(id, retry) {
 function cabJob_(b, me, pg, log, tag) {
   if (!b.steps) b.steps = cabPlan_(b);
   /* 1. status of docs already made */
-  b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); s.st = P.status; s.doc = P.doc; s.err = ''; } });
+  b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); s.st = P.status; s.doc = P.doc; s.err = '';
+    /* refused / cancelled in CRM: the job cannot go on by itself, say so (the person decides) */
+    if (CAB_OK_ST_.indexOf(P.status) < 0) { s.err = s.mc + ' สถานะ ' + P.status + ' ใน CRM'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); } } });
+  if (b.err) return;
   /* 2. next wave: only when every earlier doc is Approved */
   const w = [1, 2, 3].filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
   if (!w) { b.done = true; return; }
