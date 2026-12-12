@@ -586,7 +586,7 @@ function cabPlan(b){const lo=+b.lo,hi=+b.hi,uses=(b.uses||[]).map(u=>({wo:u.wo,l
   const segs=[];uses.forEach(u=>{const q=segs[segs.length-1];if(q&&q.wo===u.wo&&q.lo===u.hi)q.lo=u.lo;else segs.push({...u})});
   const all=[];let top=hi;segs.forEach(x=>{if(x.hi<top)all.push({wo:'',lo:x.hi,hi:top});all.push(x);top=x.lo});if(top>lo)all.push({wo:'',lo,hi:top});
   const w1=segs[0].wo,st=[{wave:1,kind:'REQ',wo:w1,pieces:[{lo,hi}]}];if(all.length===1)return st;
-  const back=all.filter(x=>x.wo!==w1);for(let i=0;i<back.length;i+=10)st.push({wave:2,kind:'RET',wo:w1,pieces:back.slice(i,i+10).map(x=>({lo:x.lo,hi:x.hi,to:x.wo}))});
+  const back=all.filter(x=>x!==segs[0]);for(let i=0;i<back.length;i+=10)st.push({wave:2,kind:'RET',wo:w1,pieces:back.slice(i,i+10).map(x=>({lo:x.lo,hi:x.hi,to:x.wo}))});
   [...new Set(back.filter(x=>x.wo).map(x=>x.wo))].forEach(w=>{const ps=back.filter(x=>x.wo===w).map(x=>({lo:x.lo,hi:x.hi}));for(let i=0;i<ps.length;i+=10)st.push({wave:3,kind:'REQ',wo:w,pieces:ps.slice(i,i+10)})});return st}
 function cabBar(b){const lo=+b.lo,hi=+b.hi,len=hi-lo||1,wos=[...new Set((b.uses||[]).map(u=>u.wo))],parts=[];let top=hi;
   [...(b.uses||[])].sort((x,y)=>y.hi-x.hi).forEach(u=>{if(u.hi<top)parts.push({lo:u.hi,hi:top});parts.push(u);top=u.lo});if(top>lo)parts.push({lo,hi:top});

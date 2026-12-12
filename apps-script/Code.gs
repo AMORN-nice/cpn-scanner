@@ -919,7 +919,8 @@ function cabPlan_(b) {
   const w1 = segs[0].wo;
   if (all.length === 1) return [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
   const steps = [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
-  const back = all.filter(s => s.wo !== w1);
+  /* the first WO keeps only its top piece; everything else goes back, also a later piece of the same WO with other WOs' pieces in between (AMORN 2026-12-12): it is REQ'd again in wave 3 */
+  const back = all.filter(s => s !== segs[0]);
   /* at most 10 lines a doc: the doc page shows 10 item rows, more could not be counted (a line could be added twice) */
   for (let i = 0; i < back.length; i += 10) steps.push({ wave: 2, kind: 'RET', wo: w1, pieces: back.slice(i, i + 10).map(s => ({ lo: s.lo, hi: s.hi, to: s.wo })) });
   const others = []; back.forEach(s => { if (s.wo && others.indexOf(s.wo) < 0) others.push(s.wo); });
@@ -1045,13 +1046,22 @@ function cabRunAll_(id, retry) {
     (b.steps || []).forEach(s => log.push(tag + ' · ' + (s.mc || s.kind + ' ' + (s.kind === 'REQ' ? 'เบิก' : 'คืน')) + ' ' + s.wo + ': ' +
       (s.mcid ? (s.st || '?') + (s.doc ? ' (SAP ' + s.doc + ')' : '') : s.wait || (s.err ? 'ยังไม่ได้เปิดใบ' : 'ยังไม่เปิด รอใบก่อนหน้า Approved'))));
     if (b.done) log.push(tag + ': ครบทุกใบแล้ว');
-    if (b.done || b.err !== (b0.err || '') || JSON.stringify(b.steps || []) !== st0 || b.pt !== b0.pt) cabSave_(b);
+    if (b.done || b.err !== (b0.err || '') || JSON.stringify(b.steps || []) !== st0 || b.pt !== b0.pt || b.pv !== b0.pv) cabSave_(b);
   });
   return { ok: true, log: log, more: late_() };
 }
 /* one job one step further; changes b in place (the caller saves it) */
 function cabJob_(b, me, pg, log, tag) {
-  if (!b.steps) b.steps = cabPlan_(b);
+  if (!b.steps) { b.steps = cabPlan_(b); b.pv = 2; }
+  /* job started before plan rule 2 (2026-12-12): add the docs the new rule needs, keep every doc already made */
+  if ((b.pv || 1) < 2) {
+    cabPlan_(b).forEach(f => {
+      const miss = f.pieces.filter(q => !b.steps.some(s => s.wave === f.wave && s.kind === f.kind && s.wo === f.wo && s.pieces.some(p => p.lo === q.lo && p.hi === q.hi)));
+      if (miss.length && f.wave > 1) b.steps.push({ wave: f.wave, kind: f.kind, wo: f.wo, pieces: miss });
+    });
+    b.steps = b.steps.map((s, i) => [s, i]).sort((x, y) => x[0].wave - y[0].wave || x[1] - y[1]).map(x => x[0]);
+    b.pv = 2;
+  }
   /* 1. status of docs already made */
   b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); s.st = P.status; s.doc = P.doc; s.err = '';
     /* refused / cancelled in CRM: the job cannot go on by itself, say so (the person decides) */
