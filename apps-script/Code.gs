@@ -75,6 +75,7 @@ function doPost(e) {
       if (b.action === 'inst_sync') return out_(instSync_());
       if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q)) });
       if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || ''));
+      if (b.action === 'crm_form') return out_({ ok: true, pairs: formPairs_(crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, ''))) });
       return out_({ error: 'unknown action' });
     } catch (err) { return out_({ error: String(err && err.message || err) }); }
   }
@@ -915,10 +916,16 @@ function setPairs_(pairs, vals) {
   if (miss.length) throw new Error('ฟอร์ม CRM ไม่มีช่อง ' + miss.join(', ') + ' (ฟอร์มเปลี่ยน ไม่กล้าบันทึก)');
   return pairs.map(p => Object.prototype.hasOwnProperty.call(vals, p[0]) ? [p[0], vals[p[0]]] : p);
 }
-const ferr_ = r => { const e = (r.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0]; return e ? txt_(e) : ''; };
+const ferr_ = r => {
+  const e = (r.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0]; if (e) return txt_(e);
+  const m = []; const re = /class="errorMessage"[^>]*>([\s\S]*?)<\/div>/g; let x; while ((x = re.exec(r))) { const t = txt_(x[1]); if (t) m.push(t); }
+  if (m.length) return m.join(' · ');
+  return /id="edit-form"/.test(r) ? 'CRM ไม่บันทึก (ยังอยู่หน้าฟอร์ม): ' + txt_((r.match(/<form[^>]*id="edit-form"[\s\S]{0,3000}/) || [''])[0]).slice(0, 300) : '';
+};
 const woId_ = wo => { const id = (String(wo).match(/-(\d+)$/) || [])[1]; if (!id) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo); return id; };
 function mcIdsOnWo_(woId) {
-  const h = crm_(CRM_A + '/workorders/default/details?id=' + woId), o = {}; const re = /materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</g; let m;
+  let h = crm_(CRM_A + '/workorders/default/details?id=' + woId); const i = h.indexOf('DetailsAndRelationsView'); if (i < 0) throw new Error('อ่านหน้า WO ไม่ได้'); h = h.slice(i);
+  const o = {}; const re = /materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</g; let m;
   while ((m = re.exec(h))) o[m[1]] = m[2];
   return o;
 }
