@@ -700,6 +700,7 @@ function findSite_(text) {
   const m = String(text).match(/[A-Z]{3}-[A-Z0-9]{2,4}/); if (!m) return null;
   const list = crmJson_(CRM_A + '/sites/default/autoComplete?term=' + encodeURIComponent(m[0])).filter(s => s.id);
   let hit = list.filter(s => String(text).indexOf(String(s.value).trim()) >= 0);
+  if (!hit.length && m[0] === 'CPN-CPN') hit = list.filter(s => /^CPN-CPN\s*ชุมพร/.test(String(s.value).trim())); /* AMORN 2026-12-12: CPN-CPN is always CPN-CPN ชุมพร */
   if (!hit.length) { const c = list.filter(s => String(s.value).trim().indexOf(m[0]) === 0); if (c.length === 1) hit = c; }
   hit.sort((a, b) => String(b.value).trim().length - String(a.value).trim().length);
   if (!hit.length || (hit[1] && String(hit[1].value).trim().length === String(hit[0].value).trim().length)) return null;
