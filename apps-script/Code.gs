@@ -997,7 +997,7 @@ function cabRun_(id, retry) {
     try {
       if (!b.steps) { b.steps = cabPlan_(b); changed = true; }
       /* 1. status of docs already made */
-      b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); if (P.status !== s.st || P.doc !== s.doc) { s.st = P.status; s.doc = P.doc; changed = true; } } });
+      b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); if (P.status !== s.st || P.doc !== s.doc || s.err) { s.st = P.status; s.doc = P.doc; s.err = ''; changed = true; } } });
       /* 2. next wave: only when every earlier doc is Approved */
       const waves = [1, 2, 3].filter(w => b.steps.some(s => s.wave === w));
       const w = waves.filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
@@ -1009,7 +1009,7 @@ function cabRun_(id, retry) {
       b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
         if (late_()) return;
         try {
-          s.wait = '';
+          s.wait = ''; s.err = '';
           /* REQ of returned pieces: wait until they show in stock (SAP sync) */
           if (s.kind === 'REQ' && s.pieces.some(p => !p.gm)) {
             const st = cabStock_(cabFind_(b.drum)).filter(r => r.drum === b.drum);

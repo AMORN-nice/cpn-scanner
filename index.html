@@ -634,7 +634,7 @@ function cabPop(whole){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].so
     if(!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}if(!A.value||!B.value||lo===hi){toast('ใส่ ML ให้ครบ');return}
     if(lo<+b.lo||hi>+b.hi){toast('ML อยู่นอกท่อน '+b.hi+'-'+b.lo);return}if(b.uses.some(u=>lo<u.hi&&hi>u.lo)){toast('ML ซ้อนกับงานที่ใส่ไว้แล้ว');return}
     b.uses.push({wo,lo,hi});cabSave();o.remove();cabDraw()}}
-async function cabRun(quiet){if(crmBusy)return;const job=(S.cab||[]).some(b=>b.started&&!b.done&&!b.err);if(!job)return;
+async function cabRun(quiet){if(crmBusy){if(!quiet)toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่ หรือรีเฟรชหน้าแล้วกดใหม่');return}const job=(S.cab||[]).some(b=>b.started&&!b.done&&!b.err);if(!job)return;
   if(quiet){crmBusy=true;try{const j=await api({action:'crm_cab_run'});cabLast=new Date().toLocaleTimeString('th-TH');if((j.log||[]).length)crmShow('<b>ตัดสาย</b>'+j.log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),j.log.some(x=>/^✗/.test(x)))}catch(_){}finally{crmBusy=false;load()}return}
   await crmRun({action:'crm_cab_run'},'ตัดสายใน CRM');cabLast=new Date().toLocaleTimeString('th-TH')}
 /* every minute while the ตัดสาย page is open and visible */
