@@ -9,7 +9,7 @@ const PIN = 'CHANGE-ME';
 const SH_ROUNDS = 'รอบนับ';
 const SH_ITEMS = 'รายการ';
 const SH_LOG = 'บันทึก';
-const ROUND_COLS = ['round', 'file', 'imported_at', 'count'];
+const ROUND_COLS = ['round', 'file', 'imported_at', 'count', 'pulled'];
 const ITEM_COLS = ['round', 'no', 'wh', 'sap', 'crm', 'name', 'unit', 'sn', 'asset',
   'crm_wh', 'strf', 'strf_date', 'from', 'wo', 'so', 'desc', 'res', 'why', 'enriched_at'];
 const LOG_COLS = ['time', 'round', 'sn', 'action', 'by', 'note'];
@@ -149,10 +149,12 @@ function import_(b) {
   sh.getRange(sh.getLastRow() + 1, 1, out.length, ITEM_COLS.length).setNumberFormat('@').setValues(out);
   const rs = sheet_(SH_ROUNDS, ROUND_COLS);
   rows_(SH_ROUNDS, ROUND_COLS).filter(r => r.round === round).map(r => r._row).sort((a, c) => c - a).forEach(n => rs.deleteRow(n));
-  rs.appendRow([round, b.file || '', new Date().toISOString(), out.length]);
+  if (!rs.getRange(1, 5).getValue()) rs.getRange(1, 5).setValue('pulled').setFontWeight('bold');
+  const pulled = /^\d{4}-\d{2}-\d{2}$/.test(String(b.pulled || '')) ? b.pulled : fileDate_(b.file);
+  rs.appendRow([round, b.file || '', new Date().toISOString(), out.length, pulled]);
   const newSet = new Set(b.items.map(it => key_(it.sn)));
   return {
-    ok: true, round, count: out.length,
+    ok: true, round, count: out.length, pulled: pulled,
     added: prevSet.size ? b.items.filter(it => !prevSet.has(key_(it.sn))).map(it => it.sn) : [],
     removed: [...prevSet].filter(k => !newSet.has(k)),
     carried: out.filter(r => r[ITEM_COLS.indexOf('enriched_at')]).length
@@ -635,6 +637,18 @@ function rxRun_() {
   return { ok: true, log: ['ใบรอรับ ' + out.length + ' ใบ' + (reached || !top ? '' : ' (ยังค้นไม่ครบ กดอีกครั้ง)')] };
 }
 
+/* date the Excel was pulled: "...10-12-69.xlsx" = 10 Dec 2569 BE -> '2026-12-10'. '' when the name has no date */
+function fileDate_(name) {
+  const m = String(name || '').match(/(\d{1,2})-(\d{1,2})-(\d{2,4})/); if (!m) return '';
+  let y = +m[3]; if (y < 100) y += y > 50 ? 2500 : 2000; if (y > 2400) y -= 543;
+  return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+}
+/* CRM date "7/05/26" or "07/05/2026 10:00" -> '2026-05-07' */
+function crmDay_(d) {
+  const m = String(d || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (!m) return '';
+  let y = +m[3]; if (y < 100) y += 2000; if (y > 2400) y -= 543;
+  return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+}
 /* เช็ค CRM -> ชีต: classify every serial of the round (installed / Spare / unsure). Read-only. Runs in batches: the app calls again while more are left */
 function enrichRun_(since) {
   /* one check at a time: if the phone dropped a call, that call may still be running on the server; a 2nd parallel run would fight it for the CRM login */
@@ -648,6 +662,9 @@ function enrichBatch_(since, C) {
   const all = rows_(SH_ITEMS, ITEM_COLS), done0 = all.filter(r => r.round === round).length - all.filter(need).length, size = all.filter(r => r.round === round).length;
   /* serials that failed last time go to the back, so they don't eat every batch */
   const bad = JSON.parse(C.get('enrbad') || '[]'), badNow = [];
+  /* AMORN 2026-12-12: an item whose latest STRF leaves CPN1 AFTER the Excel pull date was cut in between -> mark it cut */
+  const rr = rows_(SH_ROUNDS, ROUND_COLS).filter(r => r.round === round).pop() || {}, pulled = rr.pulled || fileDate_(rr.file), cutNow = [];
+  const S0 = pulled ? state_().status : {};
   const todo = all.filter(need).map(r => r.sn).sort((a, b) => (bad.indexOf(a) >= 0) - (bad.indexOf(b) >= 0));
   const WH = 'CPN1', cache = {}, out = [];
   const SPARE = /spare|สแปร|คืน|เก็บอุปกรณ์กลับ|เก็บกลับ|ยกเลิกใช้งาน/i, INST = /ติดตั้ง|ใช้ 2 ตัว|replace|ทดแทนตัวเสีย/i;
@@ -657,7 +674,7 @@ function enrichBatch_(since, C) {
     strfi.push({ sn: P.name, action: 'strfi', by: 'ระบบเช็ค', time: new Date().toISOString(), note: JSON.stringify({ id: id, name: P.name, wo: P.wo, so: P.so, site: P.site, from: P.from, to: P.to, date: P.date, desc: String(P.desc || '').slice(0, 300), sns: P.sns }) });
     const rest = todo.slice(ei + 1), sib = rest.filter(x => hasSn_(P.sns, x));
     if (sib.length) todo.splice(ei + 1, rest.length, ...sib, ...rest.filter(x => !hasSn_(P.sns, x)));
-    return { name: P.name, created: P.date, from: P.from, wo: P.wo, so: P.so, desc: P.desc }; })());
+    return { id: id, status: P.status, name: P.name, created: P.date, from: P.from, wo: P.wo, so: P.so, desc: P.desc }; })());
   let errs = 0, ei = 0;
   for (ei = 0; ei < todo.length; ei++) {
     const sn = todo[ei];
@@ -682,11 +699,16 @@ function enrichBatch_(since, C) {
       else if (desc) set('ติดตั้ง', 'Description ระบุงาน');
       else set('ไม่มั่นใจ', 'STRF ไม่มี Description / WO / SO');
       if (latest && ws && latest !== ws) o.why += '; แถวล่าสุดไม่มี STRF ใช้ STRF ก่อนหน้า';
+      if (pulled && st && st.from.indexOf(WH) === 0 && crmDay_(st.created) > pulled && !(S0[key_(sn)] || {}).cut) {
+        const t = new Date().toISOString(), E = (a, n) => ({ sn: sn, action: a, note: n, by: 'ระบบเช็ค (ตัดหลังวันดึงไฟล์ ' + pulled + ')', time: t });
+        cutNow.push(E('cut', ''), E('cutstrf', st.name), E('strfid', st.id), E('strfst', st.status));
+        o.why += '; ' + st.name + ' โอนออกจาก CPN1 วันที่ ' + crmDay_(st.created) + ' หลังวันดึงไฟล์ ' + pulled + ' จึงนับว่าตัดแล้ว';
+      }
       out.push(o);
     } catch (e) { errs++; badNow.push(sn); }
-    if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); if (strfi.length) log_(strfi.splice(0)); } finally { lock.releaseLock(); } }
+    if (out.length >= 20) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { enrich_(out.splice(0)); if (strfi.length) log_(strfi.splice(0)); if (cutNow.length) log_(cutNow.splice(0)); } finally { lock.releaseLock(); } }
   }
-  if (out.length || strfi.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { if (out.length) enrich_(out); if (strfi.length) log_(strfi); } finally { lock.releaseLock(); } }
+  if (out.length || strfi.length || cutNow.length) { const lock = LockService.getScriptLock(); lock.waitLock(30000); try { if (out.length) enrich_(out); if (strfi.length) log_(strfi); if (cutNow.length) log_(cutNow); } finally { lock.releaseLock(); } }
   const still = rows_(SH_ITEMS, ITEM_COLS).filter(need).map(r => r.sn), left = still.length;
   C.put('enrbad', JSON.stringify(bad.concat(badNow).filter((x, i, a) => a.indexOf(x) === i && still.indexOf(x) >= 0).slice(0, 300)), 21600);
   return { ok: true, total: size, done: size - left, left: left, errs: errs };

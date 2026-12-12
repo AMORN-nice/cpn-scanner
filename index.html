@@ -521,10 +521,11 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
   const wh=$('#xwh').value.trim();const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
   xItems=rows.filter(r=>String(r[1]).trim()===wh&&String(r[6]).trim()).map(r=>({no:String(r[0]),wh,sap:String(r[2]),crm:String(r[3]),name:String(r[4]),unit:String(r[5]),sn:String(r[6]).trim(),asset:String(r[7])}));
   const m=f.name.match(/(\d{1,2})-(\d{1,2})-(\d{2})/);if(!$('#xr').value&&m)$('#xr').value='25'+m[3]+'-'+m[2].padStart(2,'0');
-  $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button></div></div>`;
+  let pd='';if(m){let y=+m[3];y+=y>50?2500:2000;y-=543;pd=y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')}
+  $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><label>วันที่ดึงข้อมูล (ค.ศ.) <input type="date" id="xpd" value="${pd}"></label></div><div class="note">ของที่มีใบโอนออกจาก CPN1 หลังวันนี้ ระบบจะนับว่าตัดแล้วตอนเช็คผล CRM</div><div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button></div></div>`;
   $('#xgo').onclick=async()=>{const r=$('#xr').value.trim();if(!r){toast('ใส่ชื่อรอบก่อน');return}$('#xgo').disabled=true;$('#xgo').textContent='กำลังนำเข้า…';
-    try{const j=await api({action:'import',round:r,file:xFile,items:xItems});
-      $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว (กด "เช็คเฉพาะที่ยังไม่เคยเช็ค" ด้านบน)</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
+    try{const j=await api({action:'import',round:r,file:xFile,pulled:$('#xpd').value,items:xItems});
+      $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว</div><div class="note">${j.pulled?`วันที่ดึงข้อมูล ${esc(j.pulled)}: กด "เช็คใหม่ทุกตัว" ด้านบน 1 ครั้ง ระบบจะหาของที่ถูกโอนออกหลังวันนั้นแล้วนับเป็นตัดแล้ว`:'ไม่มีวันที่ดึงข้อมูล: กด "เช็คเฉพาะที่ยังไม่เคยเช็ค" ด้านบน'}</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
     catch(err){toast('นำเข้าไม่สำเร็จ: '+err);$('#xgo').disabled=false;$('#xgo').textContent='นำเข้าเป็นรอบใหม่'}}}
 
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
