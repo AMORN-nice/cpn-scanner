@@ -51,10 +51,14 @@ function doGet(e) {
   } catch (err) { return out_({ error: String(err) }); }
 }
 
+/* who pressed the button (name set in the app's settings), so system log rows say who started them (AMORN 2026-12-12) */
+let WHO_ = '';
+const sysBy_ = name => WHO_ ? name + ' (กดโดย ' + WHO_ + ')' : name;
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return out_({ error: 'bad json' }); }
   if (b.pin !== PIN) return out_({ error: 'pin' });
+  WHO_ = String(b.by || '').trim().slice(0, 40);
   /* CRM work runs without holding the sheet lock (it can take minutes); it locks only while writing the log */
   if (/^crm_|^ret_/.test(b.action || '')) {
     try {
@@ -152,6 +156,7 @@ function import_(b) {
   if (!rs.getRange(1, 5).getValue()) rs.getRange(1, 5).setValue('pulled').setFontWeight('bold');
   const pulled = /^\d{4}-\d{2}-\d{2}$/.test(String(b.pulled || '')) ? b.pulled : fileDate_(b.file);
   rs.appendRow([round, b.file || '', new Date().toISOString(), out.length, pulled]);
+  log_([{ sn: round, action: 'import', note: (b.file || '') + ' · ' + out.length + ' รายการ', by: WHO_ || '', time: new Date().toISOString() }]);
   const newSet = new Set(b.items.map(it => key_(it.sn)));
   return {
     ok: true, round, count: out.length, pulled: pulled,
@@ -312,7 +317,7 @@ const OPEN_ = ['Initial', 'Pending Checks'];
 function retAll_() { return state_().ret || []; }
 function retSave_(b) {
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try { log_([{ sn: b.id, action: 'ret', note: JSON.stringify(b), by: 'ระบบคืนของ', time: new Date().toISOString() }]); } finally { lock.releaseLock(); }
+  try { log_([{ sn: b.id, action: 'ret', note: JSON.stringify(b), by: sysBy_('ระบบคืนของ'), time: new Date().toISOString() }]); } finally { lock.releaseLock(); }
 }
 function retWo_(strfId) {
   const P = strfRead_(strfId);
@@ -470,7 +475,7 @@ const CPN1_ = [16, 'CPN1-คลังชุมพร'], TO_CUST_ = [470, 'ASSET@
 const CUT_APV_ = [[179, 'ชาญวิทย์ พลทอง 0917704929'], [166, 'สุรเทพ จินดานิมิตร 091-773-5148'], [1, 'Super User 091-773-5122'], [1, 'Super User 091-773-5122']];
 function instSave_(b, extra) {
   const lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try { log_([{ sn: b.id, action: 'inst', note: JSON.stringify(b), by: 'ระบบติดตั้ง', time: new Date().toISOString() }].concat(extra || [])); } finally { lock.releaseLock(); }
+  try { log_([{ sn: b.id, action: 'inst', note: JSON.stringify(b), by: sysBy_('ระบบติดตั้ง'), time: new Date().toISOString() }].concat(extra || [])); } finally { lock.releaseLock(); }
 }
 function instWo_(vpn) {
   const h = crm_(CRM_A + '/serviceOrders/default/list?ServiceOrdersSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(vpn));
@@ -542,7 +547,7 @@ function instRun_(id) {
       todo.filter(sn => !hasSn_(P.sns, sn) && !bad.some(x => x.indexOf(sn + ':') === 0)).forEach(sn => bad.push(sn + ': ไม่ขึ้นในใบ'));
       /* the count/cut tabs see these as cut */
       const t = new Date().toISOString();
-      b.done.forEach(sn => ['cut', 'cutstrf', 'strfid', 'cutwo', 'strfst', 'cutreq'].forEach(a => extra.push({ sn: sn, action: a, note: { cut: '', cutstrf: strf.name, strfid: strf.id, cutwo: wo, strfst: P.status, cutreq: '' }[a], by: 'ระบบติดตั้ง', time: t })));
+      b.done.forEach(sn => ['cut', 'cutstrf', 'strfid', 'cutwo', 'strfst', 'cutreq'].forEach(a => extra.push({ sn: sn, action: a, note: { cut: '', cutstrf: strf.name, strfid: strf.id, cutwo: wo, strfst: P.status, cutreq: '' }[a], by: sysBy_('ระบบติดตั้ง'), time: t })));
       log.push(b.vpn + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
     } catch (e) { bad.unshift(e.message); }
     b.err = bad.join(' · ');
@@ -555,7 +560,7 @@ function instSync_() {
   const log = [];
   (state_().inst || []).filter(b => b.strfid && b.strfst !== 'Approved').forEach(b0 => {
     const b = JSON.parse(JSON.stringify(b0));
-    try { const P = strfRead_(b.strfid); log.push(b.strf + ': ' + (P.status || '?')); if (P.status && P.status !== b.strfst) { b.strfst = P.status; instSave_(b, (b.done || []).map(sn => ({ sn: sn, action: 'strfst', note: P.status, by: 'ระบบติดตั้ง', time: new Date().toISOString() }))); } }
+    try { const P = strfRead_(b.strfid); log.push(b.strf + ': ' + (P.status || '?')); if (P.status && P.status !== b.strfst) { b.strfst = P.status; instSave_(b, (b.done || []).map(sn => ({ sn: sn, action: 'strfst', note: P.status, by: sysBy_('ระบบติดตั้ง'), time: new Date().toISOString() }))); } }
     catch (e) { log.push('✗ ' + b.strf + ': ' + e.message); }
   });
   return { ok: true, log: log.length ? log : ['ไม่มีงานที่ต้องเช็ค'] };
@@ -589,7 +594,7 @@ function syncRun_() {
     try {
       const id = by[name].id || strfIdByName_(name); if (!id) { log.push('✗ ' + name + ': ไม่เจอใน CRM'); return; }
       const st = strfRead_(id).status; log.push(name + ': ' + (st || '?'));
-      by[name].sns.forEach(sn => out.push({ sn: sn, action: 'strfst', note: st, by: 'sync', time: t }, { sn: sn, action: 'strfid', note: id, by: 'sync', time: t }));
+      by[name].sns.forEach(sn => out.push({ sn: sn, action: 'strfst', note: st, by: sysBy_('sync'), time: t }, { sn: sn, action: 'strfid', note: id, by: sysBy_('sync'), time: t }));
     } catch (e) { log.push('✗ ' + name + ': ' + e.message); }
   });
   logLocked_(out);
@@ -631,7 +636,7 @@ function rxRun_() {
     const D = { status: c('Status'), from: c('From Location'), date: c('Created Date'), requestor: c('Requestor'), wo: c('Workorder'), so: c('Service Order'), site: c('Site'), desc: c('Description').slice(0, 600), createdBy: (cr[2] || '').trim(), items: items };
     if (!DONE.test(D.status)) out.push(Object.assign({}, o, D, { name: o.name, id: o.id, seen: new Date().toISOString() }));
   });
-  const t = new Date().toISOString(), E = (sn, action, note) => ({ sn: sn, action: action, note: note, by: 'รับของเข้า', time: t });
+  const t = new Date().toISOString(), E = (sn, action, note) => ({ sn: sn, action: action, note: note, by: sysBy_('รับของเข้า'), time: t });
   const now = out.map(x => x.name);
   logLocked_(out.map(x => E(x.name, 'rx', JSON.stringify(x))).concat((S.rx || []).filter(x => now.indexOf(x.name) < 0).map(x => E(x.name, 'rx', '')), [E('rx', 'rxat', newest > top ? newest : top)]));
   return { ok: true, log: ['ใบรอรับ ' + out.length + ' ใบ' + (reached || !top ? '' : ' (ยังค้นไม่ครบ กดอีกครั้ง)')] };
@@ -671,7 +676,7 @@ function enrichBatch_(since, C) {
   /* AMORN 2026-12-11: check by STRF. Read the whole STRF once (all its serials), log its item list (strfi), then check its other serials next */
   const strfi = [];
   const strf = id => cache[id] || (cache[id] = (() => { const P = strfRead_(id);
-    strfi.push({ sn: P.name, action: 'strfi', by: 'ระบบเช็ค', time: new Date().toISOString(), note: JSON.stringify({ id: id, name: P.name, wo: P.wo, so: P.so, site: P.site, from: P.from, to: P.to, date: P.date, desc: String(P.desc || '').slice(0, 300), sns: P.sns }) });
+    strfi.push({ sn: P.name, action: 'strfi', by: sysBy_('ระบบเช็ค'), time: new Date().toISOString(), note: JSON.stringify({ id: id, name: P.name, wo: P.wo, so: P.so, site: P.site, from: P.from, to: P.to, date: P.date, desc: String(P.desc || '').slice(0, 300), sns: P.sns }) });
     const rest = todo.slice(ei + 1), sib = rest.filter(x => hasSn_(P.sns, x));
     if (sib.length) todo.splice(ei + 1, rest.length, ...sib, ...rest.filter(x => !hasSn_(P.sns, x)));
     return { id: id, status: P.status, name: P.name, created: P.date, from: P.from, wo: P.wo, so: P.so, desc: P.desc }; })());
@@ -700,7 +705,7 @@ function enrichBatch_(since, C) {
       else set('ไม่มั่นใจ', 'STRF ไม่มี Description / WO / SO');
       if (latest && ws && latest !== ws) o.why += '; แถวล่าสุดไม่มี STRF ใช้ STRF ก่อนหน้า';
       if (pulled && st && st.from.indexOf(WH) === 0 && crmDay_(st.created) > pulled && !(S0[key_(sn)] || {}).cut) {
-        const t = new Date().toISOString(), E = (a, n) => ({ sn: sn, action: a, note: n, by: 'ระบบเช็ค (ตัดหลังวันดึงไฟล์ ' + pulled + ')', time: t });
+        const t = new Date().toISOString(), E = (a, n) => ({ sn: sn, action: a, note: n, by: sysBy_('ระบบเช็ค (ตัดหลังวันดึงไฟล์ ' + pulled + ')'), time: t });
         cutNow.push(E('cut', ''), E('cutstrf', st.name), E('strfid', st.id), E('strfst', st.status));
         o.why += '; ' + st.name + ' โอนออกจาก CPN1 วันที่ ' + crmDay_(st.created) + ' หลังวันดึงไฟล์ ' + pulled + ' จึงนับว่าตัดแล้ว';
       }
@@ -749,7 +754,7 @@ function cutRun_(only) {
     const pg = (t, f) => prog_('ใบ ' + (gi + 1) + '/' + gks.length + ' · ' + g + ' · ' + t, (gi + f) / gks.length);
     pg('เตรียมเปิดใบ', 0);
     if (late_()) { more = true; return; }
-    const items = groups[g], isWo = !!items[0].wo, wo = isWo ? items[0].wo : '', dest = items[0].dest, out = [], E = (sn, a, n) => ({ sn: sn, action: a, note: n == null ? '' : String(n), by: 'ระบบตัด', time: new Date().toISOString() });
+    const items = groups[g], isWo = !!items[0].wo, wo = isWo ? items[0].wo : '', dest = items[0].dest, out = [], E = (sn, a, n) => ({ sn: sn, action: a, note: n == null ? '' : String(n), by: sysBy_('ระบบตัด'), time: new Date().toISOString() });
     try {
       let W = null, woId = '';
       if (isWo) {
