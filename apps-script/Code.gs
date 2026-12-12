@@ -943,13 +943,13 @@ function mcApprove_(id, P) {
   return mcRead_(id);
 }
 /* new REQ/RET header in a WO; returns {id, name} */
-function mcCreate_(kind, wo, contractor) {
+function mcCreate_(kind, wo, contractor, before) {
   const woId = woId_(wo);
   const path = CRM_A + '/materialsControls/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(CRM_A + '/workorders/default/details?id=' + woId);
   const h = crm_(path); if (!csrf_(h)) throw new Error('เปิดฟอร์ม ' + kind + ' ใน ' + wo + ' ไม่ได้');
   const W = crmJson_(CRM_A + '/materialsControls/default/GetWorkorderDataToAutoComplete?id=' + woId);
   const sup = W.workorder_supervisor_id || 1397, supName = W.workorder_supervisor || W.workorder_supervisor_name || (String(sup) === '1397' ? RET_REQ_[1] : '');
-  const before = mcIdsOnWo_(woId);
+  before = before || mcIdsOnWo_(woId);
   const pairs = setPairs_(formPairs_(h), {
     'MaterialsControl[sapMovementType][value]': CAB_MT_[kind], 'MaterialsControl[status][value]': 'Initial',
     'MaterialsControl[warehouse][id]': CPN1_[0], 'MaterialsControl_warehouse_name': CPN1_[1],
@@ -985,55 +985,86 @@ function mcAddLine_(mcId, mcName, kind, p, src) {
 }
 /* run every started job one step further (or one job); safe to call again and again */
 /* a job that hit a problem is not tried again by itself (it could make a second doc); only the ลองใหม่ button (retry) runs it */
+/* one run at a time: the app checks every minute and เช็คเลย / other phones may call at the same moment; two runs could open the same doc twice */
 function cabRun_(id, retry) {
+  const C = CacheService.getScriptCache(), L = LockService.getScriptLock();
+  L.waitLock(30000);
+  try { const busy = +(C.get('cabrun') || 0); if (busy && Date.now() - busy < 380000) return { ok: true, busy: true, log: ['กำลังตรวจสอบอยู่แล้ว (อีกเครื่องหรือรอบก่อนยังไม่จบ) รอสักครู่แล้วกดใหม่'] }; C.put('cabrun', String(Date.now()), 400); }
+  finally { L.releaseLock(); }
+  try { return cabRunAll_(id, retry); } finally { C.remove('cabrun'); }
+}
+function cabRunAll_(id, retry) {
   const list = cabAll_().filter(b => b.started && !b.done && (!id || b.id === id) && (!b.err || (retry && b.id === id)));
-  if (!list.length) return { ok: true, log: [] };
+  if (!list.length) return { ok: true, log: ['ไม่มีงานตัดสายที่ต้องตรวจ'] };
   const log = [], me = crmMe_();
   list.forEach((b0, bi) => {
     if (late_()) return;
     const b = JSON.parse(JSON.stringify(b0)), tag = 'ดั้ม ' + b.drum + ' ' + b.lo + '-' + b.hi;
     const pg = (t, f) => prog_(tag + ' · ' + t, (bi + f) / list.length);
-    b.err = ''; let changed = false;
-    try {
-      if (!b.steps) { b.steps = cabPlan_(b); changed = true; }
-      /* 1. status of docs already made */
-      b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); if (P.status !== s.st || P.doc !== s.doc || s.err) { s.st = P.status; s.doc = P.doc; s.err = ''; changed = true; } } });
-      /* 2. next wave: only when every earlier doc is Approved */
-      const waves = [1, 2, 3].filter(w => b.steps.some(s => s.wave === w));
-      const w = waves.filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
-      if (!w) { b.done = true; changed = true; log.push(tag + ': ครบทุกใบแล้ว'); cabSave_(b); return; }
-      const ready = b.steps.filter(s => s.wave < w).every(s => s.st === 'Approved');
-      if (!ready) { if (changed) cabSave_(b); return; }
-      /* our part of a doc: make it, approve once, add the lines, approve again; after that it waits for the other approvers */
-      if (!b.pt) { b.pt = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + b.gm).productTemplate_id || ''; changed = true; }
-      b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
-        if (late_()) return;
-        try {
-          s.wait = ''; s.err = '';
-          /* REQ of returned pieces: wait until they show in stock (SAP sync) */
-          if (s.kind === 'REQ' && s.pieces.some(p => !p.gm)) {
-            const st = cabStock_(cabFind_(b.drum)).filter(r => r.drum === b.drum);
-            s.pieces.forEach(p => { if (!p.gm) { const hit = st.filter(r => r.lo === p.lo && r.hi === p.hi); if (hit.length === 1) p.gm = hit[0].gm; } });
-            if (s.pieces.some(p => !p.gm)) { s.wait = 'รอท่อนขึ้นในสต็อก CPN1 (ระบบซิงก์กับ SAP)'; changed = true; return; }
-          }
-          if (!s.mcid) { pg(s.kind + ' ' + s.wo + ' · เปิดใบ', 0.2); const M = mcCreate_(s.kind, s.wo, b.contractor); s.mcid = M.id; s.mc = M.name; s.lines = 0; changed = true; cabSave_(b); log.push(tag + ': เปิด ' + M.name + ' ใน ' + s.wo); }
-          let P = mcRead_(s.mcid);
-          if (P.by && P.by !== me) throw new Error(s.mc + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
-          if (P.status === 'Initial') { pg(s.mc + ' · Approve รอบ 1', 0.4); P = mcApprove_(s.mcid, P); }
-          s.pieces.forEach((p, pi) => {
-            if (pi < (s.lines || 0)) return;
-            pg(s.mc + ' · ใส่สาย ' + p.lo + '-' + p.hi, 0.5 + 0.3 * pi / s.pieces.length);
-            mcAddLine_(s.mcid, s.mc, s.kind, p, b); s.lines = pi + 1; changed = true; cabSave_(b);
-          });
-          P = mcRead_(s.mcid);
-          if (P.lines < s.pieces.length) throw new Error(s.mc + ' มีสาย ' + P.lines + ' บรรทัด (ต้องมี ' + s.pieces.length + ')');
-          if (P.status === 'Pending Confirmation') { pg(s.mc + ' · Approve รอบ 2', 0.9); P = mcApprove_(s.mcid, P); }
-          s.st = P.status; s.doc = P.doc; changed = true;
-          log.push(tag + ': ' + s.mc + ' (' + s.kind + ' ' + s.pieces.map(p => p.lo + '-' + p.hi).join(', ') + ') → ' + P.status);
-        } catch (e) { s.err = e.message; b.err = (s.mc || s.kind + ' ' + s.wo) + ': ' + e.message; changed = true; log.push('✗ ' + tag + ': ' + b.err); }
-      });
-    } catch (e) { b.err = e.message; changed = true; log.push('✗ ' + tag + ': ' + e.message); }
-    if (changed) cabSave_(b);
+    const st0 = JSON.stringify(b.steps || []);
+    b.err = '';
+    /* a failed read (CRM slow, plan error) only shows; it makes nothing, so the next check simply tries again */
+    try { cabJob_(b, me, pg, log, tag); } catch (e) { log.push('✗ ' + tag + ': ' + e.message); }
+    /* what each doc shows now (the box under the page) */
+    (b.steps || []).forEach(s => log.push(tag + ' · ' + (s.mc || s.kind + ' ' + (s.kind === 'REQ' ? 'เบิก' : 'คืน')) + ' ' + s.wo + ': ' +
+      (s.mcid ? (s.st || '?') + (s.doc ? ' (SAP ' + s.doc + ')' : '') : s.wait || (s.err ? 'ยังไม่ได้เปิดใบ' : 'ยังไม่เปิด รอใบก่อนหน้า Approved'))));
+    if (b.done) log.push(tag + ': ครบทุกใบแล้ว');
+    if (b.done || b.err !== (b0.err || '') || JSON.stringify(b.steps || []) !== st0 || b.pt !== b0.pt) cabSave_(b);
   });
   return { ok: true, log: log, more: late_() };
+}
+/* one job one step further; changes b in place (the caller saves it) */
+function cabJob_(b, me, pg, log, tag) {
+  if (!b.steps) b.steps = cabPlan_(b);
+  /* 1. status of docs already made */
+  b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); s.st = P.status; s.doc = P.doc; s.err = ''; } });
+  /* 2. next wave: only when every earlier doc is Approved */
+  const w = [1, 2, 3].filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
+  if (!w) { b.done = true; return; }
+  if (!b.steps.filter(s => s.wave < w).every(s => s.st === 'Approved')) return;
+  /* our part of a doc: make it, approve once, add the lines, approve again; after that it waits for the other approvers */
+  if (!b.pt) b.pt = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + b.gm).productTemplate_id || '';
+  b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
+    if (late_()) return;
+    try {
+      s.wait = ''; s.err = '';
+      /* REQ of returned pieces: wait until they show in stock (SAP sync) */
+      if (s.kind === 'REQ' && s.pieces.some(p => !p.gm)) {
+        const st = cabStock_(cabFind_(b.drum)).filter(r => r.drum === b.drum);
+        s.pieces.forEach(p => { if (!p.gm) { const hit = st.filter(r => r.lo === p.lo && r.hi === p.hi); if (hit.length === 1) p.gm = hit[0].gm; } });
+        if (s.pieces.some(p => !p.gm)) { s.wait = 'รอท่อนขึ้นในสต็อก CPN1 (ระบบซิงก์กับ SAP)'; return; }
+      }
+      if (!s.mcid) {
+        const woId = woId_(s.wo);
+        /* an earlier try saved but could not tell which doc is new: take the one doc that appeared since then, never open a second one */
+        if (s.pre) {
+          const now = mcIdsOnWo_(woId), f = Object.keys(now).filter(i => !s.pre[i] && now[i].indexOf(s.kind) === 0);
+          if (f.length > 1) throw new Error('ใน ' + s.wo + ' มีใบ ' + s.kind + ' ใหม่ ' + f.length + ' ใบ (' + f.map(i => now[i]).join(', ') + ') ไม่รู้ใบไหนของงานนี้ ให้เช็คใน CRM');
+          if (f.length === 1) { const P0 = mcRead_(f[0]); if (P0.by && P0.by !== me) throw new Error(now[f[0]] + ' เปิดโดย ' + P0.by + ' ห้ามแตะ'); s.mcid = f[0]; s.mc = now[f[0]]; log.push(tag + ': ใช้ใบที่เปิดไว้แล้ว ' + s.mc); }
+        }
+        if (!s.mcid) {
+          s.pre = mcIdsOnWo_(woId); cabSave_(b);
+          pg(s.kind + ' ' + s.wo + ' · เปิดใบ', 0.2);
+          const M = mcCreate_(s.kind, s.wo, b.contractor, s.pre); s.mcid = M.id; s.mc = M.name; log.push(tag + ': เปิด ' + M.name + ' ใน ' + s.wo);
+        }
+        delete s.pre; cabSave_(b);
+      }
+      let P = mcRead_(s.mcid);
+      if (P.by && P.by !== me) throw new Error(s.mc + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
+      if (P.status === 'Initial') { pg(s.mc + ' · Approve รอบ 1', 0.4); P = mcApprove_(s.mcid, P); }
+      s.st = P.status;
+      /* lines already in CRM count as done (a line saved by a try that then failed is not added twice) */
+      const have = P.lines;
+      if (have > s.pieces.length) throw new Error(s.mc + ' มีสาย ' + have + ' บรรทัด มากกว่าที่ต้องมี (' + s.pieces.length + ') ให้เช็คใน CRM');
+      s.pieces.forEach((p, pi) => {
+        if (pi < have) return;
+        pg(s.mc + ' · ใส่สาย ' + p.lo + '-' + p.hi, 0.5 + 0.3 * pi / s.pieces.length);
+        mcAddLine_(s.mcid, s.mc, s.kind, p, b); s.lines = pi + 1; cabSave_(b);
+      });
+      P = mcRead_(s.mcid);
+      if (P.lines !== s.pieces.length) throw new Error(s.mc + ' มีสาย ' + P.lines + ' บรรทัด (ต้องมี ' + s.pieces.length + ')');
+      if (P.status === 'Pending Confirmation') { pg(s.mc + ' · Approve รอบ 2', 0.9); P = mcApprove_(s.mcid, P); }
+      s.st = P.status; s.doc = P.doc; s.lines = P.lines;
+    } catch (e) { s.err = e.message; b.err = (s.mc || s.kind + ' ' + s.wo) + ': ' + e.message; log.push('✗ ' + tag + ': ' + b.err); }
+  });
 }

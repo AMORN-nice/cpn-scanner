@@ -411,10 +411,10 @@ const crmShow=(h,bad)=>{$('#crmlog').innerHTML=`<div class="card"${bad?' style="
 /* progress bar: the sheet notes how far it got (?action=prog), the app asks every 2.5 s */
 function progStart(label,extra){const t0=Date.now();let pr=null;const draw=()=>{$('#crmlog').innerHTML=`<div class="card"><b>${esc(label)}</b> · ${Math.round((Date.now()-t0)/1000)} วินาที${extra?' '+esc(extra()):''}<div style="background:var(--zone);border-radius:4px;height:14px;overflow:hidden;margin:6px 0"><div style="height:100%;width:${Math.round((pr?pr.p:0)*100)}%;background:var(--blue);transition:width .4s"></div></div><div class="note">${esc(pr?pr.t:'กำลังเริ่ม…')}</div><div class="note">ทำอย่างอื่นต่อได้ แต่อย่าปิดหน้านี้</div></div>`};
   draw();const a=setInterval(draw,1000),b=setInterval(async()=>{try{const j=await (await fetch(cfg.url+'?action=prog&pin='+encodeURIComponent(cfg.pin))).json();if(j&&j.at>t0-2000)pr=j}catch(_){}},2500);return()=>{clearInterval(a);clearInterval(b)}}
-async function crmRun(body,label){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const log=[];let n=0;
+async function crmRun(body,label,done){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;const log=[];let n=0;
   const tick=progStart(label,()=>n?'(รอบ '+(n+1)+')':'');
   try{await flushNow();for(;;){const j=await api(body);log.push(...(j.log||[]));if(!j.more||++n>=6)break}
-    crmShow(`<b>${esc(label)} เสร็จแล้ว</b>`+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)))}
+    crmShow(`<b>${esc(done||label+' เสร็จแล้ว')}</b>`+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)))}
   catch(err){crmShow(`<b style="color:var(--bad)">${esc(label)} ไม่สำเร็จ: ${esc(String(err))}</b>`,true)}
   finally{tick();crmBusy=false;load()}}
 async function crmEnrich(all){if(crmBusy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}crmBusy=true;/* "เช็คใหม่ทุกตัว" keeps its start time until it finishes, so pressing again continues instead of starting over */
@@ -579,7 +579,7 @@ render();load();
    The sheet makes the REQ/RET docs wave by wave; while this page is open the app asks it to go on every minute (AMORN: no time trigger). */
 const CAB_CON=[['3383','ห้างหุ้นส่วนจำกัด ปรีดิยาธร เทเลคอม']];
 const CABCOL=['#0b8a5f','#a35d00','#2563eb','#9333ea','#0891b2','#be123c','#4d7c0f','#c2410c'];
-let cabDraft=LS.get('cabDraft',null),cabHits=[],cabQ='',cabT=0,cabAuto=0,cabLast='',cabQuiet=false;
+let cabDraft=LS.get('cabDraft',null),cabHits=[],cabQ='',cabT=0,cabAuto=0,cabLast='',cabLog='',cabQuiet=false;
 const cabSave=()=>LS.set('cabDraft',cabDraft);
 /* same plan as Code.gs cabPlan_ (shown before starting) */
 function cabPlan(b){const lo=+b.lo,hi=+b.hi,uses=(b.uses||[]).map(u=>({wo:u.wo,lo:Math.min(+u.lo,+u.hi),hi:Math.max(+u.lo,+u.hi)})).sort((x,y)=>y.hi-x.hi);if(!uses.length)return[];
@@ -634,9 +634,9 @@ function cabPop(whole){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].so
     if(!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}if(!A.value||!B.value||lo===hi){toast('ใส่ ML ให้ครบ');return}
     if(lo<+b.lo||hi>+b.hi){toast('ML อยู่นอกท่อน '+b.hi+'-'+b.lo);return}if(b.uses.some(u=>lo<u.hi&&hi>u.lo)){toast('ML ซ้อนกับงานที่ใส่ไว้แล้ว');return}
     b.uses.push({wo,lo,hi});cabSave();o.remove();cabDraw()}}
-async function cabRun(quiet){if(crmBusy){if(!quiet)toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่ หรือรีเฟรชหน้าแล้วกดใหม่');return}const job=(S.cab||[]).some(b=>b.started&&!b.done&&!b.err);if(!job)return;
-  if(quiet){crmBusy=true;try{const j=await api({action:'crm_cab_run'});cabLast=new Date().toLocaleTimeString('th-TH');if((j.log||[]).length)crmShow('<b>ตัดสาย</b>'+j.log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),j.log.some(x=>/^✗/.test(x)))}catch(_){}finally{crmBusy=false;load()}return}
-  await crmRun({action:'crm_cab_run'},'ตัดสายใน CRM');cabLast=new Date().toLocaleTimeString('th-TH')}
+async function cabRun(quiet){if(crmBusy){if(!quiet)toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่ หรือรีเฟรชหน้าแล้วกดใหม่');return}const job=(S.cab||[]).some(b=>b.started&&!b.done&&!b.err);if(!job){if(!quiet)toast('ไม่มีงานให้ตรวจ (งานที่ขึ้นสีแดง ให้กด ลองใหม่ ที่การ์ดนั้น)');return}
+  if(quiet){crmBusy=true;try{const j=await api({action:'crm_cab_run'});cabLast=new Date().toLocaleTimeString('th-TH');const k=(j.log||[]).join('\n');if(k&&k!==cabLog){cabLog=k;crmShow('<b>ตรวจสอบสถานะแล้ว '+esc(cabLast)+'</b>'+j.log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),j.log.some(x=>/^✗/.test(x)))}}catch(_){}finally{crmBusy=false;load()}return}
+  await crmRun({action:'crm_cab_run'},'กำลังตรวจสอบสถานะ','ตรวจสอบสถานะแล้ว');cabLast=new Date().toLocaleTimeString('th-TH')}
 /* every minute while the ตัดสาย page is open and visible */
 setInterval(()=>{if((location.hash||'').slice(1)==='cable'&&document.visibilityState==='visible')cabRun(true)},60000);
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-cb]');if(!t)return;const c=t.dataset.cb;
@@ -652,7 +652,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-cb]'
   if(c==='start'){const b=cabDraft;if(!b||!b.uses.length)return;const con=CAB_CON.find(x=>x[0]===b.con)||CAB_CON[0];
     const x={id:'CAB-'+Date.now().toString(36).toUpperCase(),drum:b.drum,name:b.name,gm:b.gm,lo:b.lo,hi:b.hi,uses:b.uses,contractor:[con[0],con[1]],started:true,by:cfg.name||'',time:new Date().toISOString()};
     try{await api({action:'log',entries:[{sn:x.id,action:'cab',note:JSON.stringify(x),by:cfg.name||'',time:x.time}]})}catch(err){toast('บันทึกลงชีตไม่ได้: '+err);return}
-    (S.cab=S.cab||[]).push(x);cabDraft=null;cabSave();render();cabRun(false);return}});
+    (S.cab=S.cab||[]).push(x);cabDraft=null;cabSave();render();if(!crmBusy){await crmRun({action:'crm_cab_run'},'ตัดสายใน CRM');cabLast=new Date().toLocaleTimeString('th-TH')}return}});
 
 }
 </script>
