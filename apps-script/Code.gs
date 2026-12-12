@@ -785,6 +785,11 @@ function cutRun_(only) {
 /* ค้นหา SN (read-only): where it is now (Active row), its movement rows, and the STRF that put it there */
 function crmFind_(sn) {
   if (!sn) throw new Error('ไม่มี Serial');
+  if (/^STRF-\d{6}-\d+$/i.test(sn)) { /* search by STRF number (AMORN 2026-12-12): the STRF and its item list */
+    const id = strfIdByName_(sn.toUpperCase()); if (!id) return { ok: true, sn: sn, found: false };
+    const P = strfRead_(id);
+    return { ok: true, sn: sn, found: true, isStrf: true, name: '', now: null, rows: [], strf: { id: id, name: P.name, status: P.status, from: P.from, to: P.to, wo: P.wo, so: P.so, site: P.site, desc: P.desc, date: P.date, by: P.by, sns: P.sns } };
+  }
   const h = crm_(CRM_A + '/warehouseManagements/default/list?WarehouseManagementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(sn) + '&WarehouseManagementsSearchForm%5BanyMixedAttributesScope%5D%5B%5D=identityNumber');
   const t = itemsTable_(h), hd = heads_(t), ix = n => hd.indexOf(n);
   if (ix('Identity Number') < 0) throw new Error('ค้นใน Asset Managements ไม่ได้');
@@ -794,6 +799,6 @@ function crmFind_(sn) {
   if (!rows.length) return { ok: true, sn: sn, found: false };
   const act = rows.filter(r => r.active)[0] || null;
   let strf = null;
-  if (act && act.strfId) { const P = strfRead_(act.strfId); strf = { id: act.strfId, name: P.name, status: P.status, from: P.from, to: P.to, wo: P.wo, so: P.so, site: P.site, desc: P.desc, date: P.date, by: P.by }; }
+  if (act && act.strfId) { const P = strfRead_(act.strfId); strf = { id: act.strfId, name: P.name, status: P.status, from: P.from, to: P.to, wo: P.wo, so: P.so, site: P.site, desc: P.desc, date: P.date, by: P.by, sns: P.sns }; }
   return { ok: true, sn: sn, found: true, name: rows[0].name, now: act ? { wh: act.wh, circuit: act.circuit, date: act.date } : null, strf: strf, rows: rows.slice(0, 12) };
 }

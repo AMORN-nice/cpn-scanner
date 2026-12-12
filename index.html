@@ -451,27 +451,38 @@ function findDraw(){const L=$('#findl');if(!L)return;L.onclick=e=>{const x=e.tar
     const b=e.target.closest('[data-fa]');if(!b)return;const f=finds.find(y=>y.sn===b.dataset.sn);if(!f)return;const a=b.dataset.fa,g=findGuess(f);
     if(a==='cut'){f.cut={wo:g.wo,dest:g.dest};findDraw();return}
     if(a==='cutx'){delete f.cut;findDraw();return}
-    if(a==='cutgo'){const c=f.cut,kd=cutKind(c.dest),wo=c.wo.trim().toUpperCase();if(!kd||(kd==='customer'&&!/^WO\d{4}-\d+$/.test(wo))){toast('ข้อมูลยังไม่ครบ ดูข้อความสีแดง');return}
-      act(f.sn,'cutreq',JSON.stringify({wo,dest:c.dest.trim()}));delete f.cut;findDraw();crmRun({action:'crm_cut',sns:[f.sn]},'ตัดของใน CRM '+f.sn);return}
+    if(a==='cutgo'){if(!fSel(f).length){toast('ยังไม่ได้เลือกของที่จะตัด');return}const c=f.cut,kd=cutKind(c.dest),wo=c.wo.trim().toUpperCase();if(!kd||(kd==='customer'&&!/^WO\d{4}-\d+$/.test(wo))){toast('ข้อมูลยังไม่ครบ ดูข้อความสีแดง');return}
+      const l=fSel(f),note=JSON.stringify({wo,dest:c.dest.trim()});l.forEach(x=>act(x,'cutreq',note));delete f.cut;findDraw();crmRun({action:'crm_cut',sns:l},'ตัดของใน CRM '+(l.length>1?l.length+' ชิ้น':f.sn));return}
+    if(a==='selall'||a==='selnone'){f.sel=a==='selall'?fSame(f).filter(x=>x.ok).map(x=>x.sn):[];findDraw();return}
     if(a==='inst'){if(!idr.sns.some(y=>k(y)===k(f.sn)))idr.sns.push(f.sn);if(!idr.vpn&&g.vpn)idr.vpn=g.vpn;if(!idr.wo&&g.wo)idr.wo=g.wo;idSave();location.hash='#inst';scrollTo(0,0);toast('ใส่ข้อมูลในหน้าติดตั้งลูกค้าแล้ว ตรวจแล้วกดปุ่มทำเข้าลูกค้า');return}
     if(a==='ret'){if(!rd.sns.some(y=>k(y)===k(f.sn)))rd.sns.push(f.sn);if(!rd.vpn&&g.vpn)rd.vpn=g.vpn;rdSave();location.hash='#ret';scrollTo(0,0);toast('ใส่ข้อมูลในหน้าคืนของแล้ว เลือกคลังและ Reason แล้วกดบันทึก');return}};
+  L.onchange=e=>{const c=e.target.closest('[data-fs]');if(!c)return;const f=finds.find(y=>y.sn===c.dataset.fs);if(!f)return;const x=c.dataset.x;f.sel=fSel(f).filter(y=>k(y)!==k(x));if(c.checked)f.sel.push(x);findDraw()};
   L.oninput=e=>{const el=e.target.closest('[data-fc]');if(!el)return;const card=el.closest('.card'),sn=card.querySelector('[data-fa="cutgo"]').dataset.sn,f=finds.find(y=>y.sn===sn);if(!f||!f.cut)return;f.cut[el.dataset.fc]=el.value;const m=document.getElementById('fsum-'+sn);if(m)m.innerHTML=cutSum(f.cut)};
   L.innerHTML=finds.length?finds.map(f=>{const it=find(f.sn);const loc=f.now?`<b>${esc(f.now.wh)}</b>${f.now.circuit?' · '+esc(f.now.circuit):''}`:'';
     return`<div class="card"><div class="row" style="margin:0"><code class="grow">${esc(f.sn)}</code>${it?`<span class="pill p-${esc(cur(it))}">อยู่ในรอบตรวจนับ</span>`:''}<button type="button" data-fx="${esc(f.sn)}" aria-label="ปิด" style="padding:2px 10px">✕</button></div>
-    ${f.busy?'<div class="note">กำลังค้นใน CRM…</div>':f.err?`<div style="color:var(--bad)">ค้นไม่ได้: ${esc(f.err)}</div>`:!f.found?'<div style="color:var(--bad)">ไม่เจอ Serial นี้ใน CRM</div>':
-    `<div>${esc(f.name||'')}</div><div>ตอนนี้อยู่ที่: ${loc||'<span style="color:var(--bad)">ไม่มีแถว Active</span>'}</div>
-    ${f.strf?`<div class="note">ใบล่าสุด <a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(f.strf.id)}" target="_blank" rel="noopener">${esc(f.strf.name)}</a> · ${esc(f.strf.status)} · ${esc(f.strf.date)} · ${esc(f.strf.from)} → ${esc(f.strf.to)}${f.strf.site?' ('+esc(f.strf.site)+')':''}</div><div class="note">${esc([f.strf.wo&&'WO '+f.strf.wo,f.strf.so&&'SO '+f.strf.so].filter(Boolean).join(' · '))}</div><div class="note">${esc(f.strf.desc||'')}</div>`:''}
-    ${findAct(f)}
-    <details><summary class="note">ประวัติการโอน (${(f.rows||[]).length})</summary><table class="stack"><thead><tr><th>คลัง</th><th>จำนวน</th><th>STRF</th><th>วันที่</th></tr></thead><tbody>${(f.rows||[]).map(r=>`<tr><td>${esc(r.wh)}${r.active?' ✓':''}</td><td>${esc(r.qty)}</td><td>${esc(r.strf)}</td><td>${esc(r.date)}</td></tr>`).join('')}</tbody></table></details>`}</div>`}).join(''):'<div class="empty">สแกนหรือพิมพ์ Serial เพื่อค้นหาใน CRM</div>'}
+    ${f.busy?'<div class="note">กำลังค้นใน CRM…</div>':f.err?`<div style="color:var(--bad)">ค้นไม่ได้: ${esc(f.err)}</div>`:!f.found?`<div style="color:var(--bad)">ไม่เจอ${/^STRF-/i.test(f.sn)?'ใบ STRF':' Serial'}นี้ใน CRM</div>`:
+    `${f.isStrf?'':`<div>${esc(f.name||'')}</div><div>ตอนนี้อยู่ที่: ${loc||'<span style="color:var(--bad)">ไม่มีแถว Active</span>'}</div>`}
+    ${f.strf?`<div class="note">${f.isStrf?'ใบ':'ใบล่าสุด'} <a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(f.strf.id)}" target="_blank" rel="noopener">${esc(f.strf.name)}</a> · ${esc(f.strf.status)} · ${esc(f.strf.date)} · ${esc(f.strf.from)} → ${esc(f.strf.to)}${f.strf.site?' ('+esc(f.strf.site)+')':''}</div><div class="note">${esc([f.strf.wo&&'WO '+f.strf.wo,f.strf.so&&'SO '+f.strf.so].filter(Boolean).join(' · '))}</div><div class="note">${esc(f.strf.desc||'')}</div>`:''}
+    ${fSameHtml(f)}${findAct(f)}
+    ${f.isStrf?'':`<details><summary class="note">ประวัติการโอน (${(f.rows||[]).length})</summary><table class="stack"><thead><tr><th>คลัง</th><th>จำนวน</th><th>STRF</th><th>วันที่</th></tr></thead><tbody>${(f.rows||[]).map(r=>`<tr><td>${esc(r.wh)}${r.active?' ✓':''}</td><td>${esc(r.qty)}</td><td>${esc(r.strf)}</td><td>${esc(r.date)}</td></tr>`).join('')}</tbody></table></details>`}`}</div>`}).join(''):'<div class="empty">สแกนหรือพิมพ์ Serial เพื่อค้นหาใน CRM</div>'}
 /* create a job from a search result: only the 3 taught flows (AMORN 2026-12-11). Cut = confirm panel here; install/return = prefill their tabs */
 const NODE_RE=/[A-Z]{3}-[A-Z0-9]{2,4}/;
 function findGuess(f){const t=f.strf||{},wo=/^WO\d{4}-\d+$/i.test(t.wo||'')?t.wo.toUpperCase():'';const vpn=((t.desc||'').match(/VPN[A-Z0-9]+/i)||[''])[0].toUpperCase();
   const cv=(f.now&&f.now.circuit)||'';return{wo,dest:NODE_RE.test(t.site||'')?t.site:vpn,vpn:/^VPN/i.test(cv)?cv:vpn}}
+/* items in the same STRF (AMORN 2026-12-12): list them, tick which to cut together. List from the search (crm_find sns) or from the CRM check log (strfi) */
+function fSame(f){const t=f.strf;if(!t)return[];const l=[...(t.sns||((S.strfs||{})[t.name]||{}).sns||[])];if(!f.isStrf&&!l.some(x=>k(x)===k(f.sn)))l.unshift(f.sn);
+  return l.map(x=>{const it=find(x),sn=it?it.sn:x,c=it?st(it).cut:false;return{sn,it,cut:!!c,ok:k(x)===k(f.sn)?!c:!!it&&!c}})}
+function fSel(f){if(!f.sel)f.sel=f.isStrf?[]:[f.sn];const ok=fSame(f).filter(x=>x.ok).map(x=>k(x.sn));return[...new Set(f.sel.filter(x=>ok.includes(k(x))))]}
+function fSameHtml(f){const l=fSame(f);if(l.length<(f.isStrf?1:2))return f.strf&&!f.strf.sns&&!((S.strfs||{})[f.strf.name])?'<div class="note">ยังไม่มีรายการของในใบนี้ (ต้องอัปเดตโค้ดชีต หรือเช็คผล CRM ก่อน)</div>':'';const sel=fSel(f).map(k),can=f.isStrf||/^CPN1/.test((f.now&&f.now.wh)||'');
+  return`<details open><summary><b>ของในใบ ${esc(f.strf.name)} (${l.length} ชิ้น)</b>${can?` · เลือกตัด ${sel.length} ชิ้น`:''}</summary>${can?`<div class="row"><button data-fa="selall" data-sn="${esc(f.sn)}">เลือกทั้งหมดที่ตัดได้</button><button data-fa="selnone" data-sn="${esc(f.sn)}">ไม่เลือกเลย</button></div>`:''}
+  <div>${l.map(x=>`<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)">${can?`<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none" data-fs="${esc(f.sn)}" data-x="${esc(x.sn)}"${sel.includes(k(x.sn))?' checked':''}${x.ok?'':' disabled'}>`:''}<span class="grow"><code>${esc(x.sn)}</code>${k(x.sn)===k(f.sn)?' <b>(ตัวที่ค้น)</b>':''}${x.it&&x.it.name?`<span class="note" style="display:block">${esc(x.it.name)}</span>`:''}</span><span style="flex:none">${x.cut?'<span class="pill p-cut">ตัดแล้ว</span>':x.it?`<span class="pill p-${esc(cur(x.it))}">${{found:'พบ',missing:'ไม่พบ',none:'ยังไม่ตรวจ'}[cur(x.it)]||esc(cur(x.it))}</span>`:'<span class="note">ไม่อยู่ในรอบตรวจนับ</span>'}</span></label>`).join('')}</div></details>`}
 function cutKind(d){return NODE_RE.test(d)?'node':/VPN/i.test(d)?'customer':''}
 function findAct(f){const wh=(f.now&&f.now.wh)||'';
-  if(/^CPN1/.test(wh)){if(!f.cut)return`<div class="row"><button class="cutb" data-fa="cut" data-sn="${esc(f.sn)}">${SV(IC.cut)}ตัดเข้างาน / Node</button><button data-fa="inst" data-sn="${esc(f.sn)}">${SV(IC.field)}ติดตั้งลูกค้า</button></div>`;
+  if(f.isStrf&&!f.cut)return fSel(f).length?`<div class="row"><button class="cutb" data-fa="cut" data-sn="${esc(f.sn)}">${SV(IC.cut)}ตัดเข้างาน / Node (${fSel(f).length} ชิ้น)</button></div>`:'<div class="note">ติ๊กเลือกของในรายการก่อน แล้วจะมีปุ่มตัดของขึ้นมา (ระบบตัดเฉพาะตัวที่ยังอยู่ CPN1)</div>';
+  if(f.isStrf||/^CPN1/.test(wh)){
+    if(!f.cut)return`<div class="row"><button class="cutb" data-fa="cut" data-sn="${esc(f.sn)}">${SV(IC.cut)}ตัดเข้างาน / Node</button><button data-fa="inst" data-sn="${esc(f.sn)}">${SV(IC.field)}ติดตั้งลูกค้า</button></div>`;
     const c=f.cut,kd=cutKind(c.dest);
-    return`<div class="card" style="border-color:var(--cut)"><b>ตัดของ ${esc(f.sn)}</b>
+    const n=fSel(f).length;return`<div class="card" style="border-color:var(--cut)"><b>ตัดของ ${n>1||f.isStrf?n+' ชิ้น (ตามที่เลือกในรายการด้านบน)':esc(f.sn)}</b>
       <div class="row"><label class="grow">WO <input data-fc="wo" value="${esc(c.wo)}" placeholder="เช่น WO2601-224863" style="width:100%"></label></div>
       <div class="row"><label class="grow">ปลายทาง (Node เช่น CPN-NPO หรือ VPN ลูกค้า) <input data-fc="dest" value="${esc(c.dest)}" style="width:100%"></label></div>
       <div class="note" id="fsum-${esc(f.sn)}">${cutSum(c)}</div>
@@ -485,7 +496,7 @@ function cutSum(c){const kd=cutKind(c.dest),wo=/^WO\d{4}-\d+$/i.test(c.wo);
 function findView(v){if(!$('#findf')){v.innerHTML=`<p class="help">ค้นว่า Serial อยู่ที่ไหนใน CRM ตอนนี้ และใบล่าสุดคือใบอะไร แล้วสร้างงานตัด ติดตั้ง หรือคืนของต่อได้จากผลค้นหา</p>
     <div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
-    <form class="row" id="findf"><input class="grow" id="fman" placeholder="พิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">ค้นหา</button></form><div id="findl"></div>`;
+    <form class="row" id="findf"><input class="grow" id="fman" placeholder="พิมพ์/ยิง Serial หรือเลข STRF แล้วกด Enter" autocomplete="off"><button type="submit">ค้นหา</button></form><div id="findl"></div>`;
     $('#camb').onclick=()=>stream?camStop():camStart();
     $('#lens').onchange=async e=>{try{await camOpen(e.target.value);LS.set('lens',e.target.value)}catch(_){toast('เปิดเลนส์นี้ไม่ได้')}};
     $('#findf').onsubmit=e=>{e.preventDefault();const c=$('#fman').value.trim();$('#fman').value='';if(c){last='';findSn(c)}}}
