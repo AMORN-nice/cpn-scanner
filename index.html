@@ -617,19 +617,19 @@ function cabDd(){const d=$('#cabdd');if(!d)return;if(cabQ.length<4){d.innerHTML=
 function cabDraw(){const d=$('#cabdraft');if(!d)return;const b=cabDraft;if(!b){d.innerHTML='';return}const busy=(S.cab||[]).some(x=>!x.done&&x.gm===b.gm);
   d.innerHTML=`<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:18px">DRUM ${esc(b.drum)}</b><span class="pill p-found">ในคลัง</span></div>
   <div class="note">${esc(b.name)} · ML ${b.hi}-${b.lo} (${b.hi-b.lo} ม.)</div>${cabBar(b)}${cabUses(b,true)}
-  <div class="row"><button class="pri" data-cb="split">✂ ตัดแบ่ง</button><button data-cb="drop">ปิด</button></div>
+  <div class="row">${b.uses.length?'':'<button class="pri" data-cb="whole">ตัดทั้งหมด</button>'}<button class="pri" data-cb="split">✂ ตัดแบ่ง</button><button data-cb="drop">ปิด</button></div>
   ${b.uses.length?cabSteps(cabPlan(b))+`<div class="row"><label class="grow">Contractor<select id="cabcon" style="width:100%;display:block">${CAB_CON.map(c=>`<option value="${c[0]}"${c[0]===b.con?' selected':''}>${esc(c[1])}</option>`).join('')}</select></label></div>
   <div class="row">${busy?'<span class="note" style="color:var(--bad)">ท่อนนี้กำลังตัดอยู่แล้ว</span>':'<button class="cutb" data-cb="start">เริ่มตัดใน CRM</button>'}</div>`:''}</div>`;
   const cs=$('#cabcon');if(cs)cs.onchange=()=>{b.con=cs.value;cabSave()}}
-function cabPop(){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].sort((x,y)=>y.hi-x.hi);for(const u of taken){if(u.hi<top)break;top=u.lo}
+function cabPop(whole){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].sort((x,y)=>y.hi-x.hi);for(const u of taken){if(u.hi<top)break;top=u.lo}
   const o=document.createElement('div');o.id='cabpop';o.style.cssText='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
   o.innerHTML=`<form class="card" style="background:var(--bg);width:100%;max-width:520px;margin:0 10px calc(80px + env(safe-area-inset-bottom));border-radius:16px;padding:16px">
-  <b style="font-size:18px">✂ ตัดแบ่ง DRUM ${esc(b.drum)}</b><div class="note">ท่อนนี้ ML ${b.hi}-${b.lo}</div>
+  <b style="font-size:18px">${whole?'ตัดทั้งหมด':'✂ ตัดแบ่ง'} DRUM ${esc(b.drum)}</b><div class="note">ท่อนนี้ ML ${b.hi}-${b.lo}</div>
   <div class="row"><label class="grow">WO ที่ใช้สาย<input id="cpwo" style="width:100%;display:block" placeholder="เช่น WO2609-233867" autocomplete="off"></label></div>
-  <div class="row"><label class="grow">ML จาก<input id="cpa" inputmode="numeric" style="width:100%;display:block" value="${top}"></label><label class="grow">ถึง<input id="cpb" inputmode="numeric" style="width:100%;display:block"></label></div>
+  <div class="row"><label class="grow">ML จาก<input id="cpa" inputmode="numeric" style="width:100%;display:block" value="${top}"></label><label class="grow">ถึง<input id="cpb" inputmode="numeric" style="width:100%;display:block" value="${whole?b.lo:''}"></label></div>
   <div class="note" id="cpn">แอปเช็คว่า ML อยู่ในท่อนและไม่ซ้ำ</div>
   <div class="row"><button class="pri">บันทึก</button><button type="button" data-cb="popx">ยกเลิก</button></div></form>`;
-  document.body.appendChild(o);const f=o.querySelector('form'),A=$('#cpa'),B=$('#cpb'),N=$('#cpn');const sh=()=>{const a=+A.value,c=+B.value;N.textContent=A.value&&B.value?'= '+Math.abs(a-c)+' ม.':'แอปเช็คว่า ML อยู่ในท่อนและไม่ซ้ำ'};A.oninput=sh;B.oninput=sh;$('#cpwo').focus();
+  document.body.appendChild(o);const f=o.querySelector('form'),A=$('#cpa'),B=$('#cpb'),N=$('#cpn');const sh=()=>{const a=+A.value,c=+B.value;N.textContent=A.value&&B.value?'= '+Math.abs(a-c)+' ม.':'แอปเช็คว่า ML อยู่ในท่อนและไม่ซ้ำ'};A.oninput=sh;B.oninput=sh;sh();$('#cpwo').focus();
   f.onsubmit=e=>{e.preventDefault();const wo=$('#cpwo').value.toUpperCase().replace(/\s+/g,''),a=Math.round(+A.value),c=Math.round(+B.value),lo=Math.min(a,c),hi=Math.max(a,c);
     if(!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}if(!A.value||!B.value||lo===hi){toast('ใส่ ML ให้ครบ');return}
     if(lo<+b.lo||hi>+b.hi){toast('ML อยู่นอกท่อน '+b.hi+'-'+b.lo);return}if(b.uses.some(u=>lo<u.hi&&hi>u.lo)){toast('ML ซ้อนกับงานที่ใส่ไว้แล้ว');return}
@@ -643,6 +643,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-cb]'
   if(c==='pick'){const r=cabHits[+t.dataset.i];if(!r)return;cabDraft={drum:r.drum,name:r.name,gm:r.gm,lo:r.lo,hi:r.hi,uses:[],con:CAB_CON[0][0]};cabSave();cabQ='';cabHits=[];const q=$('#cabq');if(q)q.value='';cabDd();cabDraw();return}
   if(c==='drop'){cabDraft=null;cabSave();cabDraw();return}
   if(c==='split'){if(cabDraft)cabPop();return}
+  if(c==='whole'){if(cabDraft&&!cabDraft.uses.length)cabPop(true);return}
   if(c==='popx'){$('#cabpop')?.remove();return}
   if(c==='usedel'){cabDraft.uses=cabDraft.uses.filter(u=>String(u.hi)!==t.dataset.k);cabSave();cabDraw();return}
   if(c==='run'){cabRun(false);return}
