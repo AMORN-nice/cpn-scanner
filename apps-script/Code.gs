@@ -1071,8 +1071,9 @@ function cabJob_(b, me, pg, log, tag) {
   /* 1. status of docs already made */
   b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid), was = CAB_OK_ST_.indexOf(s.st); s.st = P.status; s.doc = P.doc; s.err = '';
     /* sent back by an approver (Return/Refuse): a person fixes it in CRM; the app never approves it again by itself */
-    if (was >= 2 && CAB_OK_ST_.indexOf(P.status) >= 0 && CAB_OK_ST_.indexOf(P.status) < 2) { s.err = s.mc + ' ถูก Return กลับมา (' + P.status + ') ให้แก้ใน CRM แล้ว Approve เอง จากนั้นกด ลองใหม่'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); return; }
+    if (was >= 2 && CAB_OK_ST_.indexOf(P.status) >= 0 && CAB_OK_ST_.indexOf(P.status) < 2) { s.back = 1; s.err = s.mc + ' ถูก Return กลับมา (' + P.status + ') ให้แก้ใน CRM แล้ว Approve เอง จากนั้นกด ลองใหม่'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); return; }
     /* refused / cancelled in CRM: the job cannot go on by itself, say so (the person decides) */
+    if (CAB_OK_ST_.indexOf(P.status) >= 2) delete s.back;
     if (CAB_OK_ST_.indexOf(P.status) < 0) { s.err = s.mc + ' สถานะ ' + P.status + ' ใน CRM'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); } } });
   if (b.err) return;
   /* 2. next wave: only when every earlier doc is Approved */
@@ -1081,7 +1082,7 @@ function cabJob_(b, me, pg, log, tag) {
   if (!b.steps.filter(s => s.wave < w).every(s => s.st === 'Approved')) return;
   /* our part of a doc: make it, approve once, add the lines, approve again; after that it waits for the other approvers */
   if (!b.pt) b.pt = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + b.gm).productTemplate_id || '';
-  b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
+  b.steps.filter(s => s.wave === w && !s.back && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
     if (late_()) return;
     try {
       s.wait = ''; s.err = '';
