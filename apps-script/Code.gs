@@ -1001,9 +1001,9 @@ function cabRun_(id, retry) {
       /* 2. next wave: only when every earlier doc is Approved */
       const waves = [1, 2, 3].filter(w => b.steps.some(s => s.wave === w));
       const w = waves.filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
-      if (!w) { b.done = true; changed = true; log.push(tag + ': ครบทุกใบแล้ว'); return; }
+      if (!w) { b.done = true; changed = true; log.push(tag + ': ครบทุกใบแล้ว'); cabSave_(b); return; }
       const ready = b.steps.filter(s => s.wave < w).every(s => s.st === 'Approved');
-      if (!ready) return;
+      if (!ready) { if (changed) cabSave_(b); return; }
       /* our part of a doc: make it, approve once, add the lines, approve again; after that it waits for the other approvers */
       if (!b.pt) { b.pt = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + b.gm).productTemplate_id || ''; changed = true; }
       b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
