@@ -22,7 +22,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans
 .tabs a{flex:1 1 0;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;text-decoration:none;color:var(--mut);font-weight:600;font-size:11.5px;border-radius:12px}
 .tabs a svg{width:22px;height:22px}.tabs a.cur{color:var(--blue);background:var(--zone)}.tabs a.soon{opacity:.45}
 .subtabs{display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;margin:-4px 0 12px}.subtabs:empty{display:none}.subtabs a{flex:none;padding:6px 12px;border-radius:16px;text-decoration:none;color:var(--ink);background:var(--zone);font-size:14px}.subtabs a.cur{background:var(--blue);color:#fff}
-.tally{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.tally{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:8px}
 .t{background:var(--zone);border-radius:6px;padding:8px 10px}.t b{display:block;font:600 clamp(16px,6.4vw,24px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}.t b .of{font-size:.62em;color:var(--mut)}.t small{color:var(--mut);font-size:12.5px}
 .cam{position:relative;width:100%;height:46vh;max-height:420px;background:#000;border-radius:10px;overflow:hidden;display:none}
 .cam.on{display:block}.cam video{width:100%;height:100%;object-fit:cover}
@@ -55,7 +55,7 @@ code{overflow-wrap:anywhere;font-size:13px}
 .strip h1{display:flex;align-items:center;gap:8px}.strip h1 svg{width:28px;height:28px;flex:none}
 .strip .art{position:absolute;right:-6px;bottom:-8px;width:120px;opacity:.4;pointer-events:none}
 .t{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;border-radius:12px}.t .ic{grid-row:span 2;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--bg);color:var(--blue)}.t .ic svg{width:22px;height:22px}
-.t .ic.g{color:var(--ok)}.t .ic.r{color:var(--bad)}.t .ic.o{color:var(--cut)}
+.tp{grid-column:1/-1;background:var(--zone);border-radius:12px;padding:8px 12px}.tp .bar{background:var(--bg);border-radius:6px;height:10px;overflow:hidden;margin-top:6px}.tp .bar i{display:block;height:100%;background:var(--blue)}.t .ic.g{color:var(--ok)}.t .ic.r{color:var(--bad)}.t .ic.o{color:var(--cut)}
 button,.pri{border-radius:22px}button svg{width:20px;height:20px;vertical-align:-5px;margin-right:6px}
 .card{border-width:1px;border-radius:14px}.card:has(>.row>code){border-left:5px solid var(--blue)}
 </style>
@@ -168,9 +168,12 @@ const xRes=sn=>{const r=xchk[k(sn)];if(!r)return'<span class="note">ยังไ
   return`${esc(r.name)}<br><b>${esc(r.wh)}</b>${r.circuit?' · '+esc(r.circuit):''}${r.strf?`<div class="note">${esc(r.strf)} · ${esc(r.strfst)}${r.site?' · '+esc(r.site):''}</div><div class="note">${esc(r.desc)}</div>`:''}`};
 
 /* ---------- views ---------- */
-function tally(){const T=S.items.length||1;let n=0,f=0,m=0,c=0,l=0,k2=0;
-  for(const i of S.items){const x=cur(i);if(x!=='none'||st(i).cut||fixed(i))n++;if(st(i).cut)k2++;if(st(i).st==='found')f++;if(missing(i))m++;if(needCut(i)&&!hid(i))c++;if(isLost(i))l++}
-  $('#tally').innerHTML=[['ตรวจรอบนี้',[n,S.items.length]],['พบ',f],['ไม่พบ',m],['รอตัดตามงาน',c],['ตัดออกแล้ว',k2],['หาไม่เจอ',l]].map(([a,b],i)=>`<div class="t"><span class="ic ${['','g','r','','o','r'][i]}">${SV(IC[['box','ok','no','clock','cut','q'][i]])}</span><b>${Array.isArray(b)?`${b[0]}<span class="of">/${b[1]}</span>`:esc(b)}</b><small>${a}</small></div>`).join('')}
+/* AMORN 2026-12-12: every item sits in exactly one box, so the 6 boxes add up to the total and match the count list */
+const part=i=>fixed(i)?'fixed':st(i).cut?'cut':cur(i)==='found'?'found':missing(i)?(i.res==='ติดตั้ง'&&!st(i).nojob?'needcut':'lost'):'none';
+function tally(){const T=S.items.length,c={none:0,found:0,fixed:0,cut:0,needcut:0,lost:0};for(const i of S.items)c[part(i)]++;const done=T-c.none,pc=T?Math.round(done/T*100):0;
+  $('#tally').innerHTML=`<div class="tp"><div class="row" style="margin:0;justify-content:space-between"><b>ตรวจแล้ว ${done}/${T} ชิ้น</b><span class="note">${pc}%</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`+
+    [['ยังไม่ได้ตรวจ',c.none,'clock',''],['พบ',c.found,'ok','g'],['ของติดคลัง',c.fixed,'box','g'],['ตัดออกแล้ว',c.cut,'cut','o'],['รอตัดตามงาน',c.needcut,'no','r'],['หาไม่เจอ',c.lost,'q','r']].map(([a,b,ic,cl])=>`<div class="t"><span class="ic ${cl}">${SV(IC[ic])}</span><b>${b}</b><small>${a}</small></div>`).join('')+
+    `<div class="note" style="grid-column:1/-1">ทุกชิ้นอยู่ช่องเดียว รวม 6 ช่อง = ${T} · "รอตัดตามงาน" กับ "หาไม่เจอ" คือของที่ไม่พบ แยกตามว่ามีงานให้ตัดหรือไม่</div>`}
 function pill(i){const s=st(i);if(s.fixed)return'<span class="pill p-found">ของติดคลัง</span>';if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count'){if(fixed(i))return`<button data-a="unfixed" data-sn="${sn}">เอาออกจากของติดคลัง</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>${cur(i)==='found'&&!st(i).cut?`<button data-a="fixed" data-sn="${sn}">ของติดคลัง</button>`:''}`}
@@ -248,8 +251,8 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
     const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:filt.s==='found'?st(i).st==='found'||!!st(i).cut:st(i).st===filt.s&&!st(i).cut))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
     /* 3 sections (found incl. cut / missing / not checked yet), each grouped by item name; sections and groups open/close and stay that way */
-    const sec=i=>fixed(i)?'fixed':st(i).cut||cur(i)==='found'?'found':cur(i)==='missing'?'missing':'none',op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
-    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบแล้ว (รวมที่ตัดแล้ว)'],['missing','ไม่พบ'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
+    const sec=i=>{const p=part(i);return p==='needcut'||p==='lost'?'missing':p},op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
+    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบ'],['cut','ตัดออกแล้ว'],['missing','ไม่พบ (รอตัดตามงาน + หาไม่เจอ)'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
       const g={};for(const i of a)(g[i.name]=g[i.name]||[]).push(i);
       return`<details class="sec" data-k="s:${s}"${op('s:'+s)?' open':''}><summary>${t} <span>${a.length} ชิ้น</span></summary>${Object.entries(g).map(([n,b])=>{const kk='g:'+s+'|'+n;return`<details class="gd" data-k="${esc(kk)}"${op(kk)?' open':''}><summary class="grp"><b>${esc(n)}</b><span>${b.length} ชิ้น</span></summary>${table(b,'count')}</details>`}).join('')}</details>`}).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
