@@ -99,7 +99,8 @@ async function load(){if(!cfg.url)return;try{const r=await fetch(cfg.url+'?actio
   S=j;zfix();for(const e of queue)apply(e);index();loaded=true;lastErr=''}catch(e){lastErr=String(e)}render()}
 /* the log sheet may drop leading zeros of a serial (0238… -> 238…): fold those status rows back onto the item's real serial */
 function zfix(){for(const i of S.items){const f=k(i.sn),z=f.replace(/^0+/,'');if(z===f||!S.status[z])continue;const a=S.status[f],b=S.status[z];S.status[f]=a&&(a.time||'')>(b.time||'')?{...b,...a}:{...(a||{}),...b};delete S.status[z]}}
-function apply(e){if(e.action==='inst'){S.inst=(S.inst||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.inst.push(JSON.parse(e.note))}catch(_){}}return}
+function apply(e){if(e.action==='cab'){S.cab=(S.cab||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.cab.push(JSON.parse(e.note))}catch(_){}}return}
+  if(e.action==='inst'){S.inst=(S.inst||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.inst.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='ret'){S.ret=(S.ret||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.ret.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
   if(e.action==='delextra'){S.extras=S.extras.filter(x=>k(x.sn)!==k(e.sn));return}
@@ -227,11 +228,11 @@ const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V
 field:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V9M17 13V9"/><path d="M14.8 6.2a3.5 3.5 0 0 1 4.4 0M4.8 6.2a3.5 3.5 0 0 1 4.4 0"/><path d="M7 16.5h.01M10.5 16.5h.01M14 16.5h3"/>',box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',set:'<path d="M19.0 10.4 L21.5 10.8 L21.5 13.2 L19.0 13.6 L18.1 15.9 L19.6 17.9 L17.9 19.6 L15.9 18.1 L13.6 19.0 L13.2 21.5 L10.8 21.5 L10.4 19.0 L8.1 18.1 L6.1 19.6 L4.4 17.9 L5.9 15.9 L5.0 13.6 L2.5 13.2 L2.5 10.8 L5.0 10.4 L5.9 8.1 L4.4 6.1 L6.1 4.4 L8.1 5.9 L10.4 5.0 L10.8 2.5 L13.2 2.5 L13.6 5.0 L15.9 5.9 L17.9 4.4 L19.6 6.1 L18.1 8.1 Z"/><circle cx="12" cy="12" r="3"/>',
 cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',no:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',q:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h0"/>'};
 const MENUIC=['count','find','cut','field','box','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
-const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รับของ',[['rx','รับของเข้า']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
+const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รับของ',[['rx','รับของเข้า']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
 function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
   $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[0])}</a>`).join('');
   $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
-  $('#tally').style.display=g===MENU[0]||g===MENU[2]?'':'none'}
+  $('#tally').style.display=(g===MENU[0]||g===MENU[2])&&tab!=='cable'?'':'none'}
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);nav(tab);
   if(tab!=='count'&&tab!=='ret'&&tab!=='inst'&&tab!=='find'&&stream)camStop();
   if(tab.startsWith('setup=')){setupView(tab.slice(6));return}
@@ -291,6 +292,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
       <table class="stack"><thead><tr><th>ชื่อ</th><th>Serial</th><th>จำนวน</th><th>RCV</th></tr></thead><tbody>${(x.items||[]).map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.sn)}</td><td>${esc(t.qty)}</td><td>${t.rcv?'✓':''}</td></tr>`).join('')}</tbody></table>`).join(''):'<div class="empty">ไม่มีใบที่รอรับ</div>');return}
   if(tab==='ret'){retView(v);return}
   if(tab==='inst'){instView(v);return}
+  if(tab==='cable'){cabView(v);return}
   if(tab==='find'){findView(v);return}
   if(tab==='settings'){
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>`;
@@ -572,6 +574,84 @@ document.addEventListener('input',e=>{const t=e.target,d=t.dataset||{};const f=d
 addEventListener('hashchange',render);
 addEventListener('online',flush);
 render();load();
+/* ---------- ตัดสาย (cable by mark length; taught by AMORN 2026-12-12, design = mockup 4) ----------
+   search a drum (last 4 characters) -> pick a piece in CPN1 -> ✂ ตัดแบ่ง adds uses (WO + ML) -> เริ่มตัดใน CRM.
+   The sheet makes the REQ/RET docs wave by wave; while this page is open the app asks it to go on every minute (AMORN: no time trigger). */
+const CAB_CON=[['3383','ห้างหุ้นส่วนจำกัด ปรีดิยาธร เทเลคอม']];
+const CABCOL=['#0b8a5f','#a35d00','#2563eb','#9333ea','#0891b2','#be123c','#4d7c0f','#c2410c'];
+let cabDraft=LS.get('cabDraft',null),cabHits=[],cabQ='',cabT=0,cabAuto=0,cabLast='',cabQuiet=false;
+const cabSave=()=>LS.set('cabDraft',cabDraft);
+/* same plan as Code.gs cabPlan_ (shown before starting) */
+function cabPlan(b){const lo=+b.lo,hi=+b.hi,uses=(b.uses||[]).map(u=>({wo:u.wo,lo:Math.min(+u.lo,+u.hi),hi:Math.max(+u.lo,+u.hi)})).sort((x,y)=>y.hi-x.hi);if(!uses.length)return[];
+  const segs=[];uses.forEach(u=>{const q=segs[segs.length-1];if(q&&q.wo===u.wo&&q.lo===u.hi)q.lo=u.lo;else segs.push({...u})});
+  const all=[];let top=hi;segs.forEach(x=>{if(x.hi<top)all.push({wo:'',lo:x.hi,hi:top});all.push(x);top=x.lo});if(top>lo)all.push({wo:'',lo,hi:top});
+  const w1=segs[0].wo,st=[{wave:1,kind:'REQ',wo:w1,pieces:[{lo,hi}]}];if(all.length===1)return st;
+  const back=all.filter(x=>x.wo!==w1);if(back.length)st.push({wave:2,kind:'RET',wo:w1,pieces:back.map(x=>({lo:x.lo,hi:x.hi,to:x.wo}))});
+  [...new Set(back.filter(x=>x.wo).map(x=>x.wo))].forEach(w=>st.push({wave:3,kind:'REQ',wo:w,pieces:back.filter(x=>x.wo===w).map(x=>({lo:x.lo,hi:x.hi}))}));return st}
+function cabBar(b){const lo=+b.lo,hi=+b.hi,len=hi-lo||1,wos=[...new Set((b.uses||[]).map(u=>u.wo))],parts=[];let top=hi;
+  [...(b.uses||[])].sort((x,y)=>y.hi-x.hi).forEach(u=>{if(u.hi<top)parts.push({lo:u.hi,hi:top});parts.push(u);top=u.lo});if(top>lo)parts.push({lo,hi:top});
+  return`<div style="display:flex;height:30px;border-radius:8px;overflow:hidden;margin:10px 0 4px;font-size:12px;color:#fff;text-align:center;line-height:30px">${parts.map(x=>`<div title="${esc((x.wo||'เหลือในคลัง')+' '+x.hi+'-'+x.lo)}" style="flex:${x.hi-x.lo};min-width:2px;overflow:hidden;white-space:nowrap;background:${x.wo?CABCOL[wos.indexOf(x.wo)%CABCOL.length]:'#98a0b5'}">${(x.hi-x.lo)/len>.12?esc(x.wo?x.wo.replace(/^WO\d+-/,''):'เหลือในคลัง'):''}</div>`).join('')}</div>
+  <div class="note" style="display:flex;justify-content:space-between"><span>${hi}</span><span>${lo}</span></div>`}
+function cabUses(b,edit){const l=[...(b.uses||[])].sort((x,y)=>y.hi-x.hi);if(!l.length)return'<div class="note">ยังไม่มีงานใช้สาย กด ✂ ตัดแบ่ง</div>';
+  let top=+b.hi;const rows=[];l.forEach(u=>{if(u.hi<top)rows.push({lo:u.hi,hi:top});rows.push(u);top=u.lo});if(top>+b.lo)rows.push({lo:+b.lo,hi:top});
+  return`<table style="margin-top:8px"><thead><tr><th>งาน (WO)</th><th>ML</th><th>เมตร</th>${edit?'<th></th>':''}</tr></thead><tbody>${rows.map(u=>`<tr><td${u.wo?'':' class="note"'}>${esc(u.wo||'เหลือในคลัง')}</td><td>${u.hi}-${u.lo}</td><td>${u.hi-u.lo}</td>${edit?`<td>${u.wo?`<button data-cb="usedel" data-k="${u.hi}">✕</button>`:''}</td>`:''}</tr>`).join('')}</tbody></table>`}
+function cabSteps(steps){if(!steps||!steps.length)return'';let n=0;
+  return`<h3 style="margin:14px 0 4px;font-size:16px">ใบที่ต้องทำใน CRM (เรียงตามลำดับ)</h3><table><thead><tr><th>#</th><th>ใบ</th><th>WO</th><th>ML</th><th>สถานะ</th></tr></thead><tbody>${steps.map(x=>x.pieces.map((q,i)=>{n++;const st=x.st||'',ok=st==='Approved',pill=ok?'p-found':x.err?'p-missing':st?'p-cut':'p-none';
+    return`<tr><td>${n}</td><td><b>${x.kind}</b> ${x.wave===1?(x.kind==='REQ'&&steps.length>1?'ทั้งท่อน':'เบิก'):x.kind==='RET'?'คืนท่อน'+(q.to?' → '+esc(q.to.replace(/^WO\d+-/,'')):' เข้าคลัง'):'เบิกท่อน'}${i===0&&x.mcid?`<br><a href="${CRMHOME}/materialsControls/default/details?id=${encodeURIComponent(x.mcid)}" target="_blank" rel="noopener">${esc(x.mc||'')}</a>`:''}</td><td>${esc(x.wo.replace(/^WO\d+-/,''))}</td><td>${q.hi}-${q.lo}</td><td>${i===0?`<span class="pill ${pill}">${esc(ok?'อนุมัติแล้ว':st?st:'ยังไม่ทำ')}</span>${x.wait?`<div class="note">${esc(x.wait)}</div>`:''}${x.err?`<div class="note" style="color:var(--bad)">${esc(x.err)}</div>`:''}`:''}</td></tr>`}).join('')).join('')}</tbody></table>`}
+function cabView(v){
+  if(!Array.isArray(S.cab)){v.innerHTML='<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>';return}
+  const jobs=S.cab.filter(b=>!b.done).sort((a,b)=>String(b.time).localeCompare(String(a.time)));
+  v.innerHTML=`<p class="help">ค้นหาสาย: พิมพ์ 4 ตัวท้ายของเลข DRUM NO. (ดูสต็อกจาก CRM คลัง CPN1)</p>
+  <div class="row"><input class="grow" id="cabq" placeholder="เช่น 0143" autocomplete="off" value="${esc(cabQ)}"></div><div id="cabdd"></div>
+  <div id="cabdraft"></div>
+  ${jobs.length?`<h3 style="margin:18px 0 4px;font-size:16px">กำลังตัด</h3><div class="row"><button data-cb="run">เช็คเลย</button><span class="note">${cabLast?'เช็คล่าสุด '+esc(cabLast):''} · เปิดหน้านี้ไว้ แอปจะเช็คให้ทุก 1 นาที</span></div>`:''}
+  ${jobs.map(b=>`<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:18px">DRUM ${esc(b.drum)}</b><span class="pill p-cut">${b.err?'ติดปัญหา':'กำลังตัด'}</span></div>
+    <div class="note">${esc(b.name||'')} · ML ${b.hi}-${b.lo} · ${esc(CAB_CON.find(c=>c[0]===String((b.contractor||[])[0]))?.[1]||(b.contractor||[])[1]||'')}</div>${cabBar(b)}${cabUses(b,false)}${cabSteps(b.steps||cabPlan(b))}
+    ${b.err?`<div class="note" style="color:var(--bad);font-weight:bold;margin-top:6px">${esc(b.err)}</div>`:''}
+    <div class="row">${(b.steps||[]).some(x=>x.mcid)?'':`<button data-cb="cancel" data-id="${esc(b.id)}">ยกเลิก</button>`}</div></div>`).join('')}`;
+  const q=$('#cabq');q.oninput=()=>{cabQ=q.value.trim();clearTimeout(cabT);if(cabQ.length<4){cabHits=[];cabDd();return}cabT=setTimeout(cabSearch,600)};
+  cabDd();cabDraw()}
+async function cabSearch(){const qq=cabQ;$('#cabdd').innerHTML='<div class="note">กำลังค้นใน CRM…</div>';try{const j=await api({action:'crm_cab_find',q:qq});if(qq!==cabQ)return;cabHits=j.rows||[]}catch(e){cabHits=[];$('#cabdd').innerHTML=`<div class="note" style="color:var(--bad)">${esc(String(e))}</div>`;return}cabDd()}
+function cabDd(){const d=$('#cabdd');if(!d)return;if(cabQ.length<4){d.innerHTML='';return}
+  d.innerHTML=cabHits.length?`<div class="card" style="padding:0;overflow:hidden">${cabHits.map((r,i)=>`<div data-cb="pick" data-i="${i}" style="padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer"><b style="font-family:'Space Grotesk',monospace">DRUM ${esc(r.drum)}</b><br>${esc(r.name)}<br><span class="note">ML ต้น ${r.lo} · ปลาย ${r.hi} · ${r.hi-r.lo} ม.</span></div>`).join('')}</div>`:'<div class="note">ไม่เจอสายนี้ในคลัง CPN1</div>'}
+function cabDraw(){const d=$('#cabdraft');if(!d)return;const b=cabDraft;if(!b){d.innerHTML='';return}const busy=(S.cab||[]).some(x=>!x.done&&x.gm===b.gm);
+  d.innerHTML=`<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:18px">DRUM ${esc(b.drum)}</b><span class="pill p-found">ในคลัง</span></div>
+  <div class="note">${esc(b.name)} · ML ${b.hi}-${b.lo} (${b.hi-b.lo} ม.)</div>${cabBar(b)}${cabUses(b,true)}
+  <div class="row"><button class="pri" data-cb="split">✂ ตัดแบ่ง</button><button data-cb="drop">ปิด</button></div>
+  ${b.uses.length?cabSteps(cabPlan(b))+`<div class="row"><label class="grow">Contractor<select id="cabcon" style="width:100%;display:block">${CAB_CON.map(c=>`<option value="${c[0]}"${c[0]===b.con?' selected':''}>${esc(c[1])}</option>`).join('')}</select></label></div>
+  <div class="row">${busy?'<span class="note" style="color:var(--bad)">ท่อนนี้กำลังตัดอยู่แล้ว</span>':'<button class="cutb" data-cb="start">เริ่มตัดใน CRM</button>'}</div>`:''}</div>`;
+  const cs=$('#cabcon');if(cs)cs.onchange=()=>{b.con=cs.value;cabSave()}}
+function cabPop(){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].sort((x,y)=>y.hi-x.hi);for(const u of taken){if(u.hi<top)break;top=u.lo}
+  const o=document.createElement('div');o.id='cabpop';o.style.cssText='position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+  o.innerHTML=`<form class="card" style="background:var(--bg);width:100%;max-width:520px;margin:0 10px calc(80px + env(safe-area-inset-bottom));border-radius:16px;padding:16px">
+  <b style="font-size:18px">✂ ตัดแบ่ง DRUM ${esc(b.drum)}</b><div class="note">ท่อนนี้ ML ${b.hi}-${b.lo}</div>
+  <div class="row"><label class="grow">WO ที่ใช้สาย<input id="cpwo" style="width:100%;display:block" placeholder="เช่น WO2609-233867" autocomplete="off"></label></div>
+  <div class="row"><label class="grow">ML จาก<input id="cpa" inputmode="numeric" style="width:100%;display:block" value="${top}"></label><label class="grow">ถึง<input id="cpb" inputmode="numeric" style="width:100%;display:block"></label></div>
+  <div class="note" id="cpn">แอปเช็คว่า ML อยู่ในท่อนและไม่ซ้ำ</div>
+  <div class="row"><button class="pri">บันทึก</button><button type="button" data-cb="popx">ยกเลิก</button></div></form>`;
+  document.body.appendChild(o);const f=o.querySelector('form'),A=$('#cpa'),B=$('#cpb'),N=$('#cpn');const sh=()=>{const a=+A.value,c=+B.value;N.textContent=A.value&&B.value?'= '+Math.abs(a-c)+' ม.':'แอปเช็คว่า ML อยู่ในท่อนและไม่ซ้ำ'};A.oninput=sh;B.oninput=sh;$('#cpwo').focus();
+  f.onsubmit=e=>{e.preventDefault();const wo=$('#cpwo').value.toUpperCase().replace(/\s+/g,''),a=Math.round(+A.value),c=Math.round(+B.value),lo=Math.min(a,c),hi=Math.max(a,c);
+    if(!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}if(!A.value||!B.value||lo===hi){toast('ใส่ ML ให้ครบ');return}
+    if(lo<+b.lo||hi>+b.hi){toast('ML อยู่นอกท่อน '+b.hi+'-'+b.lo);return}if(b.uses.some(u=>lo<u.hi&&hi>u.lo)){toast('ML ซ้อนกับงานที่ใส่ไว้แล้ว');return}
+    b.uses.push({wo,lo,hi});cabSave();o.remove();cabDraw()}}
+async function cabRun(quiet){if(crmBusy)return;const job=(S.cab||[]).some(b=>b.started&&!b.done);if(!job)return;
+  if(quiet){crmBusy=true;try{const j=await api({action:'crm_cab_run'});cabLast=new Date().toLocaleTimeString('th-TH');if((j.log||[]).length)crmShow('<b>ตัดสาย</b>'+j.log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),j.log.some(x=>/^✗/.test(x)))}catch(_){}finally{crmBusy=false;load()}return}
+  await crmRun({action:'crm_cab_run'},'ตัดสายใน CRM');cabLast=new Date().toLocaleTimeString('th-TH')}
+/* every minute while the ตัดสาย page is open and visible */
+setInterval(()=>{if((location.hash||'').slice(1)==='cable'&&document.visibilityState==='visible')cabRun(true)},60000);
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-cb]');if(!t)return;const c=t.dataset.cb;
+  if(c==='pick'){const r=cabHits[+t.dataset.i];if(!r)return;cabDraft={drum:r.drum,name:r.name,gm:r.gm,lo:r.lo,hi:r.hi,uses:[],con:CAB_CON[0][0]};cabSave();cabQ='';cabHits=[];const q=$('#cabq');if(q)q.value='';cabDd();cabDraw();return}
+  if(c==='drop'){cabDraft=null;cabSave();cabDraw();return}
+  if(c==='split'){if(cabDraft)cabPop();return}
+  if(c==='popx'){$('#cabpop')?.remove();return}
+  if(c==='usedel'){cabDraft.uses=cabDraft.uses.filter(u=>String(u.hi)!==t.dataset.k);cabSave();cabDraw();return}
+  if(c==='run'){cabRun(false);return}
+  if(c==='cancel'){const x=(S.cab||[]).find(y=>y.id===t.dataset.id);if(!x||(x.steps||[]).some(s=>s.mcid))return;if(t.dataset.ok!=='1'){t.dataset.ok='1';t.textContent='กดอีกครั้งเพื่อยืนยัน';setTimeout(()=>{if(t.isConnected){t.dataset.ok='';t.textContent='ยกเลิก'}},6000);return}act(x.id,'cab','');toast('ยกเลิกแล้ว');return}
+  if(c==='start'){const b=cabDraft;if(!b||!b.uses.length)return;const con=CAB_CON.find(x=>x[0]===b.con)||CAB_CON[0];
+    const x={id:'CAB-'+Date.now().toString(36).toUpperCase(),drum:b.drum,name:b.name,gm:b.gm,lo:b.lo,hi:b.hi,uses:b.uses,contractor:[con[0],con[1]],started:true,by:cfg.name||'',time:new Date().toISOString()};
+    try{await api({action:'log',entries:[{sn:x.id,action:'cab',note:JSON.stringify(x),by:cfg.name||'',time:x.time}]})}catch(err){toast('บันทึกลงชีตไม่ได้: '+err);return}
+    (S.cab=S.cab||[]).push(x);cabDraft=null;cabSave();render();cabRun(false);return}});
+
 }
 </script>
 </body>

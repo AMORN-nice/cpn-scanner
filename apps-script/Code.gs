@@ -73,6 +73,8 @@ function doPost(e) {
       if (b.action === 'crm_enrich') return out_(enrichRun_(b.since || ''));
       if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
       if (b.action === 'inst_sync') return out_(instSync_());
+      if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q)) });
+      if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || ''));
       return out_({ error: 'unknown action' });
     } catch (err) { return out_({ error: String(err && err.message || err) }); }
   }
@@ -92,7 +94,7 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, strfs = {};
+  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {};
   let rxAt = '', rxTop = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
@@ -102,6 +104,8 @@ function state_() {
     if (l.action === 'ret') { if (l.note) { try { ret[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete ret[l.sn]; return; }
     /* installs at a customer (ติดตั้งลูกค้า): sn = job id, note = JSON, empty note = cancelled */
     if (l.action === 'inst') { if (l.note) { try { inst[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete inst[l.sn]; return; }
+    /* cable cutting jobs (ตัดสาย): sn = job id, note = JSON, empty note = cancelled */
+    if (l.action === 'cab') { if (l.note) { try { cab[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete cab[l.sn]; return; }
     /* item list of an incoming STRF, written by the CRM check (strfi): sn = STRF name, note = JSON */
     if (l.action === 'strfi') { try { strfs[l.sn] = JSON.parse(l.note); } catch (e) {} return; }
     if (l.action === 'rxat') { rxAt = l.time; if (l.note) rxTop = l.note; return; }
@@ -120,7 +124,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), cab: Object.values(cab), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -829,4 +833,199 @@ function crmFind_(sn) {
   let strf = null;
   if (act && act.strfId) { const P = strfRead_(act.strfId); strf = { id: act.strfId, name: P.name, status: P.status, from: P.from, to: P.to, wo: P.wo, so: P.so, site: P.site, desc: P.desc, date: P.date, by: P.by, sns: P.sns }; }
   return { ok: true, sn: sn, found: true, name: rows[0].name, now: act ? { wh: act.wh, circuit: act.circuit, date: act.date } : null, strf: strf, rows: rows.slice(0, 12) };
+}
+
+/* =====================================================================
+ * ตัดสายเคเบิล (taught by AMORN 2026-12-12, demo REQ2612-00472194 / RET2612-00472195, drum CPN12-009)
+ * Cable is cut by mark length (ML) in Materials Controls: REQ (Z01) takes a piece into a WO, RET (Z02) gives pieces back.
+ * A job = one piece in CPN1 stock + the uses typed in the app [{wo, lo, hi}]. Plan (cabPlan_):
+ *   wave 1: REQ the whole piece into the WO of the top use;
+ *   wave 2: RET from that WO every range that is not its own (other jobs' ranges + unused gaps), one RET, one line per range;
+ *   wave 3: REQ each returned range into its own WO (one REQ per WO).
+ * A wave starts only when every earlier doc is Approved (other people approve) and, for wave 3, the pieces show in stock.
+ * The app calls crm_cab_run every minute while the ตัดสาย page is open (AMORN: no time trigger).
+ * After a doc is made, the server presses Approve twice with AMORN's own login (AMORN asked); the next 2 approvals are other people.
+ * ===================================================================== */
+const CAB_CONTRACTORS_ = { '3383': 'ห้างหุ้นส่วนจำกัด ปรีดิยาธร เทเลคอม' };
+const CAB_MT_ = { REQ: 'Z01_REQ_for_Project', RET: 'Z02_RET_for_Project' };
+function cabAll_() { return state_().cab || []; }
+function cabSave_(b) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { log_([{ sn: b.id, action: 'cab', note: JSON.stringify(b), by: sysBy_('ระบบตัดสาย'), time: new Date().toISOString() }]); } finally { lock.releaseLock(); }
+}
+const num_ = s => Number(String(s || '').replace(/[,\s]/g, '')) || 0;
+/* pieces of a drum in Goods Movements (search % = contains, so the last 4 characters are enough) */
+function cabFind_(q) {
+  q = String(q || '').trim(); if (q.length < 3) throw new Error('พิมพ์อย่างน้อย 3 ตัว');
+  const rows = [];
+  for (let pg = 1; pg <= 5; pg++) {
+    const h = crm_(CRM_A + '/goodsMovements/default/list?GoodsMovementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent('%' + q) + (pg > 1 ? '&GoodsMovement_page=' + pg : ''));
+    const t = itemsTable_(h); if (!t) break;
+    const hd = heads_(t), ix = n => hd.indexOf(n);
+    if (ix('Mark Length') < 0 || ix('Serials / Drum No') < 0) throw new Error('ตาราง Goods Movements หน้าตาเปลี่ยน');
+    const got = rows_html_(t).map(td => ({ gm: (td.join('').match(/goodsMovements\/default\/details\?id=(\d+)/) || [])[1] || '', doc: txt_(td[ix('SAP Material Document')]), name: txt_(td[ix('Name')]),
+      qty: num_(txt_(td[ix('Quantity')])), avail: num_(txt_(td[ix('Available')])), wh: txt_(td[ix('WareHouse')]), date: txt_(td[ix('Created Date Time')]), batch: txt_(td[ix('SAP Batch')]),
+      drum: txt_(td[ix('Serials / Drum No')]), ml: txt_(td[ix('Mark Length')]), active: /checked/i.test(td[ix('Active')] || '') })).filter(r => r.gm);
+    got.forEach(r => { const m = r.ml.match(/(\d+)\s*-\s*(\d+)/); r.lo = m ? Math.min(+m[1], +m[2]) : 0; r.hi = m ? Math.max(+m[1], +m[2]) : 0; if (!rows.some(x => x.gm === r.gm)) rows.push(r); });
+    if (got.length < 10 || !/GoodsMovement_page=/.test(h)) break;
+  }
+  crm_(CRM_A + '/goodsMovements/default/list?clearingSearch=1');
+  return rows;
+}
+/* only pieces that can be taken: in CPN1, still available */
+const cabStock_ = rows => rows.filter(r => r.wh === 'CPN1' && r.avail > 0 && r.qty > 0);
+/* split a job into docs; throws when the uses don't fit the piece */
+function cabPlan_(b) {
+  const lo = +b.lo, hi = +b.hi;
+  const uses = (b.uses || []).map(u => ({ wo: String(u.wo).trim().toUpperCase(), lo: Math.min(+u.lo, +u.hi), hi: Math.max(+u.lo, +u.hi) })).sort((x, y) => y.hi - x.hi);
+  if (!uses.length) throw new Error('ยังไม่มีงานใช้สาย');
+  uses.forEach(u => { if (!/^WO\w*-\d+$/.test(u.wo)) throw new Error('เลข WO ไม่ถูก: ' + u.wo); if (u.lo >= u.hi || u.lo < lo || u.hi > hi) throw new Error(u.wo + ' ML ' + u.lo + '-' + u.hi + ' อยู่นอกท่อน ' + lo + '-' + hi); });
+  for (let i = 1; i < uses.length; i++) if (uses[i].hi > uses[i - 1].lo) throw new Error('ML ซ้อนกัน: ' + uses[i - 1].wo + ' กับ ' + uses[i].wo);
+  /* same WO + touching ranges = one piece (AMORN 2026-12-12) */
+  const segs = [];
+  uses.forEach(u => { const p = segs[segs.length - 1]; if (p && p.wo === u.wo && p.lo === u.hi) p.lo = u.lo; else segs.push({ wo: u.wo, lo: u.lo, hi: u.hi }); });
+  /* unused gaps go back to stock */
+  const all = []; let top = hi;
+  segs.forEach(s => { if (s.hi < top) all.push({ wo: '', lo: s.hi, hi: top }); all.push(s); top = s.lo; });
+  if (top > lo) all.push({ wo: '', lo: lo, hi: top });
+  const w1 = segs[0].wo;
+  if (all.length === 1) return [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
+  const steps = [{ wave: 1, kind: 'REQ', wo: w1, pieces: [{ lo: lo, hi: hi, gm: b.gm }] }];
+  const back = all.filter(s => s.wo !== w1);
+  if (back.length) steps.push({ wave: 2, kind: 'RET', wo: w1, pieces: back.map(s => ({ lo: s.lo, hi: s.hi, to: s.wo })) });
+  const others = []; back.forEach(s => { if (s.wo && others.indexOf(s.wo) < 0) others.push(s.wo); });
+  others.forEach(w => steps.push({ wave: 3, kind: 'REQ', wo: w, pieces: back.filter(s => s.wo === w).map(s => ({ lo: s.lo, hi: s.hi })) }));
+  return steps;
+}
+/* the whole form as name/value pairs, so fields we don't know keep what CRM put there */
+function formPairs_(h) {
+  const f = (h.match(/<form[^>]*id="edit-form"[\s\S]*?<\/form>/) || [])[0]; if (!f) throw new Error('ไม่เจอฟอร์มในหน้า CRM');
+  const out = [], at = (tag, a) => { const m = tag.match(new RegExp('\\s' + a + '="([^"]*)"')); return m ? m[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>') : null; };
+  let m; const re = /<input\b[^>]*>|<textarea\b[^>]*>([\s\S]*?)<\/textarea>|<select\b[^>]*>([\s\S]*?)<\/select>/g;
+  while ((m = re.exec(f))) {
+    const tag = m[0].slice(0, m[0].indexOf('>') + 1), name = at(tag, 'name'); if (!name) continue;
+    if (/^<input/.test(tag)) { const ty = (at(tag, 'type') || 'text').toLowerCase(); if (['submit', 'button', 'file', 'image', 'reset'].indexOf(ty) >= 0) continue; if ((ty === 'checkbox' || ty === 'radio') && !/\schecked/.test(tag)) continue; out.push([name, at(tag, 'value') || '']); }
+    else if (/^<textarea/.test(tag)) out.push([name, txt_(m[1] || '')]);
+    else { const ops = m[2] || '', sel = ops.match(/<option[^>]*selected[^>]*>/) || ops.match(/<option[^>]*>/); out.push([name, sel ? (at(sel[0], 'value') || '') : '']); }
+  }
+  return out;
+}
+function setPairs_(pairs, vals) {
+  const miss = Object.keys(vals).filter(k => !pairs.some(p => p[0] === k));
+  if (miss.length) throw new Error('ฟอร์ม CRM ไม่มีช่อง ' + miss.join(', ') + ' (ฟอร์มเปลี่ยน ไม่กล้าบันทึก)');
+  return pairs.map(p => Object.prototype.hasOwnProperty.call(vals, p[0]) ? [p[0], vals[p[0]]] : p);
+}
+const ferr_ = r => { const e = (r.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0]; return e ? txt_(e) : ''; };
+const woId_ = wo => { const id = (String(wo).match(/-(\d+)$/) || [])[1]; if (!id) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo); return id; };
+function mcIdsOnWo_(woId) {
+  const h = crm_(CRM_A + '/workorders/default/details?id=' + woId), o = {}; const re = /materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</g; let m;
+  while ((m = re.exec(h))) o[m[1]] = m[2];
+  return o;
+}
+function mcRead_(id) {
+  const h = crm_(CRM_A + '/materialsControls/default/details?id=' + id), c = n => cell_(h, n).text;
+  const lines = h.split(/<tr[\s>]/).slice(1).filter(r => /billofMaterials\/default\/details\?id=/.test(r)).length;
+  const apv = (h.match(/href="([^"]*materialsControls\/default\/approve[^"]*)"/) || [])[1] || '';
+  const by = (txt_(h).match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
+  if (!c('Status')) throw new Error('อ่านสถานะใบ id ' + id + ' ใน CRM ไม่ได้ (หน้าตาเปลี่ยน?)');
+  return { name: c('Name'), status: c('Status'), type: c('Sap Movement Type'), doc: c('SAP Material Document'), wo: c('Work Order') || c('Workorder'), lines: lines, apv: apv.replace(/&amp;/g, '&'), by: by.trim() };
+}
+function mcApprove_(id, P) {
+  if (!P.apv) throw new Error((P.name || id) + ' ไม่มีปุ่ม Approve ให้กด (สถานะ ' + (P.status || '?') + ')');
+  crm_(P.apv.replace(/^https?:\/\/[^/]+/, ''));
+  return mcRead_(id);
+}
+/* new REQ/RET header in a WO; returns {id, name} */
+function mcCreate_(kind, wo, contractor) {
+  const woId = woId_(wo);
+  const path = CRM_A + '/materialsControls/default/createFromRelation?relationAttributeName=workorder&relationModelId=' + woId + '&relationModuleId=workorders&redirectUrl=' + encodeURIComponent(CRM_A + '/workorders/default/details?id=' + woId);
+  const h = crm_(path); if (!csrf_(h)) throw new Error('เปิดฟอร์ม ' + kind + ' ใน ' + wo + ' ไม่ได้');
+  const W = crmJson_(CRM_A + '/materialsControls/default/GetWorkorderDataToAutoComplete?id=' + woId);
+  const sup = W.workorder_supervisor_id || 1397, supName = W.workorder_supervisor || W.workorder_supervisor_name || (String(sup) === '1397' ? RET_REQ_[1] : '');
+  const before = mcIdsOnWo_(woId);
+  const pairs = setPairs_(formPairs_(h), {
+    'MaterialsControl[sapMovementType][value]': CAB_MT_[kind], 'MaterialsControl[status][value]': 'Initial',
+    'MaterialsControl[warehouse][id]': CPN1_[0], 'MaterialsControl_warehouse_name': CPN1_[1],
+    'MaterialsControl[workorder][id]': woId, 'MaterialsControl_workorder_name': wo,
+    'MaterialsControl[contractor][id]': contractor[0], 'MaterialsControl_contractor_name': contractor[1],
+    'MaterialsControl[description]': W.workorder_description || '',
+    'MaterialsControl[confirmedBy][id]': sup, 'MaterialsControl_confirmedBy_name': supName });
+  const r = crm_(path, { method: 'post', payload: form_(pairs.concat([['save', 'save']])) });
+  const e = ferr_(r); if (e) throw new Error('บันทึกหัวใบ ' + kind + ' ไม่ผ่าน: ' + e);
+  const after = mcIdsOnWo_(woId), fresh = Object.keys(after).filter(id => !before[id] && after[id].indexOf(kind) === 0);
+  if (fresh.length !== 1) throw new Error('บันทึกใบ ' + kind + ' ใน ' + wo + ' แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ') ให้เช็คใน CRM ก่อนกดซ้ำ');
+  return { id: fresh[0], name: after[fresh[0]] };
+}
+/* one cable line: REQ takes a stock piece (gm); RET types the range by hand (as taught) */
+function mcAddLine_(mcId, mcName, kind, p, src) {
+  const path = CRM_A + '/billofMaterials/default/createFromRelation?relationAttributeName=materialsControl&relationModelId=' + mcId + '&relationModuleId=materialsControls&redirectUrl=' + encodeURIComponent(CRM_A + '/materialsControls/default/details?id=' + mcId);
+  const h = crm_(path); if (!csrf_(h)) throw new Error('เปิดฟอร์มใส่สายใน ' + mcName + ' ไม่ได้');
+  const len = p.hi - p.lo, v = {};
+  let pt;
+  if (kind === 'REQ') {
+    const G = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + p.gm);
+    if (+G.mark1 !== p.lo || +G.mark2 !== p.hi || num_(G.quantity) !== len) throw new Error('ท่อนในสต็อก ' + G.mark1 + '-' + G.mark2 + ' (' + G.quantity + ') ไม่ตรงกับที่จะเบิก ' + p.lo + '-' + p.hi);
+    pt = G.productTemplate_id;
+    Object.assign(v, { 'BillofMaterial[goodsMovement][id]': p.gm, 'BillofMaterial[sapBatch]': G.sapBatchNumber || '', 'BillofMaterial[identitynumber]': G.sapSupplierBatchNo || src.drum });
+  } else { pt = src.pt; Object.assign(v, { 'BillofMaterial[identitynumber]': src.drum }); }
+  if (!pt) throw new Error('ไม่รู้รหัสสินค้าของสาย');
+  const T = crmJson_(CRM_A + '/productTemplates/default/GetProductTemplateDataForBillofMaterial?id=' + pt);
+  Object.assign(v, { 'BillofMaterial[materialitem][id]': pt, 'BillofMaterial[plannedQuantity]': len, 'BillofMaterial[actualQuantity]': len,
+    'BillofMaterial[mark1]': p.lo, 'BillofMaterial[mark2]': p.hi, 'BillofMaterial[name]': T.billofMaterialName || src.name, 'BillofMaterial[code]': T.billofMaterialCode || '', 'BillofMaterial[unit]': T.billofMaterialUnit || 'M' });
+  const pairs = setPairs_(formPairs_(h), v).map(q => q[0] === 'BillofMaterial[priceperunit][value]' && !q[1] ? [q[0], T.billofMaterialPricePerUnitValue || 0] : q);
+  const r = crm_(path, { method: 'post', payload: form_(pairs.concat([['save', 'save']])) });
+  const e = ferr_(r); if (e) throw new Error('บันทึกสาย ' + p.lo + '-' + p.hi + ' ใน ' + mcName + ' ไม่ผ่าน: ' + e);
+}
+/* run every started job one step further (or one job); safe to call again and again */
+function cabRun_(id) {
+  const list = cabAll_().filter(b => b.started && !b.done && (!id || b.id === id));
+  if (!list.length) return { ok: true, log: [] };
+  const log = [], me = crmMe_();
+  list.forEach((b0, bi) => {
+    if (late_()) return;
+    const b = JSON.parse(JSON.stringify(b0)), tag = 'ดั้ม ' + b.drum + ' ' + b.lo + '-' + b.hi;
+    const pg = (t, f) => prog_(tag + ' · ' + t, (bi + f) / list.length);
+    b.err = ''; let changed = false;
+    try {
+      if (!b.steps) { b.steps = cabPlan_(b); changed = true; }
+      /* 1. status of docs already made */
+      b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); if (P.status !== s.st || P.doc !== s.doc) { s.st = P.status; s.doc = P.doc; changed = true; } } });
+      /* 2. next wave: only when every earlier doc is Approved */
+      const waves = [1, 2, 3].filter(w => b.steps.some(s => s.wave === w));
+      const w = waves.filter(x => b.steps.some(s => s.wave === x && s.st !== 'Approved'))[0];
+      if (!w) { b.done = true; changed = true; log.push(tag + ': ครบทุกใบแล้ว'); return; }
+      const ready = b.steps.filter(s => s.wave < w).every(s => s.st === 'Approved');
+      if (!ready) return;
+      /* our part of a doc: make it, approve once, add the lines, approve again; after that it waits for the other approvers */
+      if (!b.pt) { b.pt = crmJson_(CRM_A + '/billofMaterials/default/GetGoodsMovementData?id=' + b.gm).productTemplate_id || ''; changed = true; }
+      b.steps.filter(s => s.wave === w && (!s.mcid || s.st === 'Initial' || s.st === 'Pending Confirmation')).forEach(s => {
+        if (late_()) return;
+        try {
+          s.wait = '';
+          /* REQ of returned pieces: wait until they show in stock (SAP sync) */
+          if (s.kind === 'REQ' && s.pieces.some(p => !p.gm)) {
+            const st = cabStock_(cabFind_(b.drum)).filter(r => r.drum === b.drum);
+            s.pieces.forEach(p => { if (!p.gm) { const hit = st.filter(r => r.lo === p.lo && r.hi === p.hi); if (hit.length === 1) p.gm = hit[0].gm; } });
+            if (s.pieces.some(p => !p.gm)) { s.wait = 'รอท่อนขึ้นในสต็อก CPN1 (ระบบซิงก์กับ SAP)'; changed = true; return; }
+          }
+          if (!s.mcid) { pg(s.kind + ' ' + s.wo + ' · เปิดใบ', 0.2); const M = mcCreate_(s.kind, s.wo, b.contractor); s.mcid = M.id; s.mc = M.name; s.lines = 0; changed = true; cabSave_(b); log.push(tag + ': เปิด ' + M.name + ' ใน ' + s.wo); }
+          let P = mcRead_(s.mcid);
+          if (P.by && P.by !== me) throw new Error(s.mc + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
+          if (P.status === 'Initial') { pg(s.mc + ' · Approve รอบ 1', 0.4); P = mcApprove_(s.mcid, P); }
+          s.pieces.forEach((p, pi) => {
+            if (pi < (s.lines || 0)) return;
+            pg(s.mc + ' · ใส่สาย ' + p.lo + '-' + p.hi, 0.5 + 0.3 * pi / s.pieces.length);
+            mcAddLine_(s.mcid, s.mc, s.kind, p, b); s.lines = pi + 1; changed = true; cabSave_(b);
+          });
+          P = mcRead_(s.mcid);
+          if (P.lines < s.pieces.length) throw new Error(s.mc + ' มีสาย ' + P.lines + ' บรรทัด (ต้องมี ' + s.pieces.length + ')');
+          if (P.status === 'Pending Confirmation') { pg(s.mc + ' · Approve รอบ 2', 0.9); P = mcApprove_(s.mcid, P); }
+          s.st = P.status; s.doc = P.doc; changed = true;
+          log.push(tag + ': ' + s.mc + ' (' + s.kind + ' ' + s.pieces.map(p => p.lo + '-' + p.hi).join(', ') + ') → ' + P.status);
+        } catch (e) { s.err = e.message; b.err = (s.mc || s.kind + ' ' + s.wo) + ': ' + e.message; changed = true; log.push('✗ ' + tag + ': ' + b.err); }
+      });
+    } catch (e) { b.err = e.message; changed = true; log.push('✗ ' + tag + ': ' + e.message); }
+    if (changed) cabSave_(b);
+  });
+  return { ok: true, log: log, more: late_() };
 }
