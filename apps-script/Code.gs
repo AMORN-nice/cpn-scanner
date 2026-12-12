@@ -73,7 +73,7 @@ function doPost(e) {
       if (b.action === 'crm_enrich') return out_(enrichRun_(b.since || ''));
       if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
       if (b.action === 'inst_sync') return out_(instSync_());
-      if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q)) });
+      if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q), cabBusyGm_()) });
       if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || '', !!b.retry));
       if (b.action === 'crm_form') return out_({ ok: true, pairs: formPairs_(crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, ''))) });
       return out_({ error: 'unknown action' });
@@ -856,26 +856,52 @@ function cabSave_(b) {
   try { log_([{ sn: b.id, action: 'cab', note: JSON.stringify(b), by: sysBy_('ระบบตัดสาย'), time: new Date().toISOString() }]); } finally { lock.releaseLock(); }
 }
 const num_ = s => Number(String(s || '').replace(/[,\s]/g, '')) || 0;
-/* pieces of a drum in Goods Movements (search % = contains, so the last 4 characters are enough) */
+/* one page of Goods Movements for a search ('%' = contains); 10 rows a page, newest first; summary "N result(s)" */
+function gmPage_(q, pg) {
+  const h = crm_(CRM_A + '/goodsMovements/default/list?GoodsMovementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent('%' + q) + (pg > 1 ? '&GoodsMovement_page=' + pg : ''));
+  const total = num_((h.match(/class="summary"[^>]*>\s*([\d,]+)\s*result/) || [])[1]);
+  const t = itemsTable_(h); if (!t) return { rows: [], total: total };
+  const hd = heads_(t), ix = n => hd.indexOf(n);
+  if (ix('Mark Length') < 0 || ix('Serials / Drum No') < 0 || ix('SAP Batch') < 0) throw new Error('ตาราง Goods Movements หน้าตาเปลี่ยน');
+  const rows = rows_html_(t).map(td => ({ gm: (td.join('').match(/goodsMovements\/default\/details\?id=(\d+)/) || [])[1] || '', doc: txt_(td[ix('SAP Material Document')]), name: txt_(td[ix('Name')]),
+    qty: num_(txt_(td[ix('Quantity')])), avail: num_(txt_(td[ix('Available')])), wh: txt_(td[ix('WareHouse')]), date: txt_(td[ix('Created Date Time')]), batch: txt_(td[ix('SAP Batch')]),
+    drum: txt_(td[ix('Serials / Drum No')]), ml: txt_(td[ix('Mark Length')]), active: /checked/i.test(td[ix('Active')] || '') })).filter(r => r.gm);
+  rows.forEach(r => { const m = r.ml.match(/(\d+)\s*-\s*(\d+)/); r.lo = m ? Math.min(+m[1], +m[2]) : 0; r.hi = m ? Math.max(+m[1], +m[2]) : 0; });
+  return { rows: rows, total: total };
+}
+/* every movement (in + out) of the drums matching what was typed (e.g. last 4 characters).
+   A short text matches thousands of rows (SAP docs etc.), so: 1) newest 50 rows -> which drums end/contain it; 2) each drum read in full */
 function cabFind_(q) {
   q = String(q || '').trim(); if (q.length < 3) throw new Error('พิมพ์อย่างน้อย 3 ตัว');
-  const rows = [];
-  for (let pg = 1; pg <= 5; pg++) {
-    const h = crm_(CRM_A + '/goodsMovements/default/list?GoodsMovementsSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent('%' + q) + (pg > 1 ? '&GoodsMovement_page=' + pg : ''));
-    const t = itemsTable_(h); if (!t) break;
-    const hd = heads_(t), ix = n => hd.indexOf(n);
-    if (ix('Mark Length') < 0 || ix('Serials / Drum No') < 0) throw new Error('ตาราง Goods Movements หน้าตาเปลี่ยน');
-    const got = rows_html_(t).map(td => ({ gm: (td.join('').match(/goodsMovements\/default\/details\?id=(\d+)/) || [])[1] || '', doc: txt_(td[ix('SAP Material Document')]), name: txt_(td[ix('Name')]),
-      qty: num_(txt_(td[ix('Quantity')])), avail: num_(txt_(td[ix('Available')])), wh: txt_(td[ix('WareHouse')]), date: txt_(td[ix('Created Date Time')]), batch: txt_(td[ix('SAP Batch')]),
-      drum: txt_(td[ix('Serials / Drum No')]), ml: txt_(td[ix('Mark Length')]), active: /checked/i.test(td[ix('Active')] || '') })).filter(r => r.gm);
-    got.forEach(r => { const m = r.ml.match(/(\d+)\s*-\s*(\d+)/); r.lo = m ? Math.min(+m[1], +m[2]) : 0; r.hi = m ? Math.max(+m[1], +m[2]) : 0; if (!rows.some(x => x.gm === r.gm)) rows.push(r); });
-    if (got.length < 10 || !/GoodsMovement_page=/.test(h)) break;
+  const Q = q.toUpperCase(), drums = [];
+  for (let pg = 1; pg <= 5 && drums.length < 5; pg++) {
+    const P = gmPage_(q, pg);
+    P.rows.forEach(r => { if (r.drum && r.drum.toUpperCase().indexOf(Q) >= 0 && drums.indexOf(r.drum) < 0) drums.push(r.drum); });
+    if (P.rows.length < 10 || pg * 10 >= P.total) break;
   }
+  const rows = [];
+  drums.slice(0, 5).forEach(d => {
+    for (let pg = 1; pg <= 20; pg++) {
+      const P = gmPage_(d, pg);
+      P.rows.forEach(r => { if (r.drum === d && !rows.some(x => x.gm === r.gm)) rows.push(r); });
+      if (P.rows.length < 10 || pg * 10 >= P.total) break;
+    }
+  });
   crm_(CRM_A + '/goodsMovements/default/list?clearingSearch=1');
   return rows;
 }
-/* only pieces that can be taken: in CPN1, still available */
-const cabStock_ = rows => rows.filter(r => r.wh === 'CPN1' && r.avail > 0 && r.qty > 0);
+/* pieces still in CPN1: every in (+) has its out (-) with the same SAP Batch (AMORN taught 2026-12-12);
+   group CPN1 rows by batch (or drum+ML when no batch), a group that adds up to more than 0 is a piece left; skip gm in 'skip' */
+function cabStock_(rows, skip) {
+  const g = {}, order = [];
+  rows.filter(r => r.wh === 'CPN1').forEach(r => { const k = r.batch ? 'b' + r.batch : 'm' + r.drum + '|' + r.lo + '-' + r.hi; if (!g[k]) { g[k] = { sum: 0, pos: null }; order.push(k); } g[k].sum += r.qty; if (r.qty > 0 && !g[k].pos) g[k].pos = r; });
+  return order.filter(k => g[k].sum > 0 && g[k].pos && !(skip && skip[g[k].pos.gm])).map(k => Object.assign({}, g[k].pos, { avail: g[k].sum }));
+}
+/* pieces our own open cable jobs already take (CRM shows the out (-) only after the SAP sync) */
+function cabBusyGm_() {
+  const o = {}; cabAll_().filter(b => b.started && !b.done).forEach(b => { o[b.gm] = 1; (b.steps || []).forEach(s => s.kind === 'REQ' && (s.pieces || []).forEach(p => { if (p.gm) o[p.gm] = 1; })); });
+  return o;
+}
 /* split a job into docs; throws when the uses don't fit the piece */
 function cabPlan_(b) {
   const lo = +b.lo, hi = +b.hi;
