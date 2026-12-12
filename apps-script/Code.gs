@@ -74,7 +74,7 @@ function doPost(e) {
       if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
       if (b.action === 'inst_sync') return out_(instSync_());
       if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q)) });
-      if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || ''));
+      if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || '', !!b.retry));
       if (b.action === 'crm_form') return out_({ ok: true, pairs: formPairs_(crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, ''))) });
       return out_({ error: 'unknown action' });
     } catch (err) { return out_({ error: String(err && err.message || err) }); }
@@ -984,8 +984,9 @@ function mcAddLine_(mcId, mcName, kind, p, src) {
   const e = ferr_(r); if (e) throw new Error('บันทึกสาย ' + p.lo + '-' + p.hi + ' ใน ' + mcName + ' ไม่ผ่าน: ' + e);
 }
 /* run every started job one step further (or one job); safe to call again and again */
-function cabRun_(id) {
-  const list = cabAll_().filter(b => b.started && !b.done && (!id || b.id === id));
+/* a job that hit a problem is not tried again by itself (it could make a second doc); only the ลองใหม่ button (retry) runs it */
+function cabRun_(id, retry) {
+  const list = cabAll_().filter(b => b.started && !b.done && (!id || b.id === id) && (!b.err || (retry && b.id === id)));
   if (!list.length) return { ok: true, log: [] };
   const log = [], me = crmMe_();
   list.forEach((b0, bi) => {

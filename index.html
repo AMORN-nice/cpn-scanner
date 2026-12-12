@@ -608,7 +608,7 @@ function cabView(v){
   ${jobs.map(b=>`<div class="card"><div class="row" style="justify-content:space-between;margin:0"><b style="font-size:18px">DRUM ${esc(b.drum)}</b><span class="pill p-cut">${b.err?'ติดปัญหา':'กำลังตัด'}</span></div>
     <div class="note">${esc(b.name||'')} · ML ${b.hi}-${b.lo} · ${esc(CAB_CON.find(c=>c[0]===String((b.contractor||[])[0]))?.[1]||(b.contractor||[])[1]||'')}</div>${cabBar(b)}${cabUses(b,false)}${cabSteps(b.steps||cabPlan(b))}
     ${b.err?`<div class="note" style="color:var(--bad);font-weight:bold;margin-top:6px">${esc(b.err)}</div>`:''}
-    <div class="row">${(b.steps||[]).some(x=>x.mcid)?'':`<button data-cb="cancel" data-id="${esc(b.id)}">ยกเลิก</button>`}</div></div>`).join('')}`;
+    <div class="row">${b.err?`<button class="cutb" data-cb="retry" data-id="${esc(b.id)}">ลองใหม่</button><span class="note">ติดปัญหาแล้วแอปจะไม่ลองซ้ำเอง เช็คใน CRM ก่อนกด</span>`:''}${(b.steps||[]).some(x=>x.mcid)?'':`<button data-cb="cancel" data-id="${esc(b.id)}">ยกเลิก</button>`}</div></div>`).join('')}`;
   const q=$('#cabq');q.oninput=()=>{cabQ=q.value.trim();clearTimeout(cabT);if(cabQ.length<4){cabHits=[];cabDd();return}cabT=setTimeout(cabSearch,600)};
   cabDd();cabDraw()}
 async function cabSearch(){const qq=cabQ;$('#cabdd').innerHTML='<div class="note">กำลังค้นใน CRM…</div>';try{const j=await api({action:'crm_cab_find',q:qq});if(qq!==cabQ)return;cabHits=j.rows||[]}catch(e){cabHits=[];$('#cabdd').innerHTML=`<div class="note" style="color:var(--bad)">${esc(String(e))}</div>`;return}cabDd()}
@@ -634,7 +634,7 @@ function cabPop(whole){const b=cabDraft;let top=+b.hi;const taken=[...b.uses].so
     if(!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}if(!A.value||!B.value||lo===hi){toast('ใส่ ML ให้ครบ');return}
     if(lo<+b.lo||hi>+b.hi){toast('ML อยู่นอกท่อน '+b.hi+'-'+b.lo);return}if(b.uses.some(u=>lo<u.hi&&hi>u.lo)){toast('ML ซ้อนกับงานที่ใส่ไว้แล้ว');return}
     b.uses.push({wo,lo,hi});cabSave();o.remove();cabDraw()}}
-async function cabRun(quiet){if(crmBusy)return;const job=(S.cab||[]).some(b=>b.started&&!b.done);if(!job)return;
+async function cabRun(quiet){if(crmBusy)return;const job=(S.cab||[]).some(b=>b.started&&!b.done&&!b.err);if(!job)return;
   if(quiet){crmBusy=true;try{const j=await api({action:'crm_cab_run'});cabLast=new Date().toLocaleTimeString('th-TH');if((j.log||[]).length)crmShow('<b>ตัดสาย</b>'+j.log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),j.log.some(x=>/^✗/.test(x)))}catch(_){}finally{crmBusy=false;load()}return}
   await crmRun({action:'crm_cab_run'},'ตัดสายใน CRM');cabLast=new Date().toLocaleTimeString('th-TH')}
 /* every minute while the ตัดสาย page is open and visible */
@@ -647,6 +647,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-cb]'
   if(c==='popx'){$('#cabpop')?.remove();return}
   if(c==='usedel'){cabDraft.uses=cabDraft.uses.filter(u=>String(u.hi)!==t.dataset.k);cabSave();cabDraw();return}
   if(c==='run'){cabRun(false);return}
+  if(c==='retry'){if(!crmBusy)crmRun({action:'crm_cab_run',id:t.dataset.id,retry:true},'ตัดสายใน CRM (ลองใหม่)');return}
   if(c==='cancel'){const x=(S.cab||[]).find(y=>y.id===t.dataset.id);if(!x||(x.steps||[]).some(s=>s.mcid))return;if(t.dataset.ok!=='1'){t.dataset.ok='1';t.textContent='กดอีกครั้งเพื่อยืนยัน';setTimeout(()=>{if(t.isConnected){t.dataset.ok='';t.textContent='ยกเลิก'}},6000);return}act(x.id,'cab','');toast('ยกเลิกแล้ว');return}
   if(c==='start'){const b=cabDraft;if(!b||!b.uses.length)return;const con=CAB_CON.find(x=>x[0]===b.con)||CAB_CON[0];
     const x={id:'CAB-'+Date.now().toString(36).toUpperCase(),drum:b.drum,name:b.name,gm:b.gm,lo:b.lo,hi:b.hi,uses:b.uses,contractor:[con[0],con[1]],started:true,by:cfg.name||'',time:new Date().toISOString()};
