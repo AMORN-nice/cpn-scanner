@@ -897,7 +897,7 @@ function cabPlan_(b) {
   /* at most 10 lines a doc: the doc page shows 10 item rows, more could not be counted (a line could be added twice) */
   for (let i = 0; i < back.length; i += 10) steps.push({ wave: 2, kind: 'RET', wo: w1, pieces: back.slice(i, i + 10).map(s => ({ lo: s.lo, hi: s.hi, to: s.wo })) });
   const others = []; back.forEach(s => { if (s.wo && others.indexOf(s.wo) < 0) others.push(s.wo); });
-  others.forEach(w => steps.push({ wave: 3, kind: 'REQ', wo: w, pieces: back.filter(s => s.wo === w).map(s => ({ lo: s.lo, hi: s.hi })) }));
+  others.forEach(w => { const ps = back.filter(s => s.wo === w).map(s => ({ lo: s.lo, hi: s.hi })); for (let i = 0; i < ps.length; i += 10) steps.push({ wave: 3, kind: 'REQ', wo: w, pieces: ps.slice(i, i + 10) }); });
   return steps;
 }
 /* the whole form as name/value pairs, so fields we don't know keep what CRM put there */
