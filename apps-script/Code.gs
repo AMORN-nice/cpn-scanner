@@ -905,7 +905,7 @@ function formPairs_(h) {
   let m; const re = /<input\b[^>]*>|<textarea\b[^>]*>([\s\S]*?)<\/textarea>|<select\b[^>]*>([\s\S]*?)<\/select>/g;
   while ((m = re.exec(f))) {
     const tag = m[0].slice(0, m[0].indexOf('>') + 1), name = at(tag, 'name'); if (!name) continue;
-    if (/^<input/.test(tag)) { const ty = (at(tag, 'type') || 'text').toLowerCase(); if (['submit', 'button', 'file', 'image', 'reset'].indexOf(ty) >= 0) continue; if ((ty === 'checkbox' || ty === 'radio') && !/\schecked/.test(tag)) continue; out.push([name, at(tag, 'value') || '']); }
+    if (/^<input/.test(tag)) { const ty = (at(tag, 'type') || 'text').toLowerCase(); if (['submit', 'button', 'file', 'image', 'reset'].indexOf(ty) >= 0) continue; if ((ty === 'checkbox' || ty === 'radio') && !/\schecked/.test(tag)) continue; const val = at(tag, 'value') || ''; if (/\$\{/.test(val)) continue; /* page-script templates such as filesIds[]=${id} are not real fields */ out.push([name, val]); }
     else if (/^<textarea/.test(tag)) out.push([name, txt_(m[1] || '')]);
     else { const ops = m[2] || '', sel = ops.match(/<option[^>]*selected[^>]*>/) || ops.match(/<option[^>]*>/); out.push([name, sel ? (at(sel[0], 'value') || '') : '']); }
   }
