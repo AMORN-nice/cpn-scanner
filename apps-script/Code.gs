@@ -972,7 +972,7 @@ function mcRead_(id) {
   const apv = (h.match(/href="([^"]*materialsControls\/default\/approve[^"]*)"/) || [])[1] || '';
   const by = (txt_(h).match(/Created On[^|]*?by\s+([^|]+?)\s*\|/) || [])[1] || '';
   if (!c('Status')) throw new Error('อ่านสถานะใบ id ' + id + ' ใน CRM ไม่ได้ (หน้าตาเปลี่ยน?)');
-  return { name: c('Name'), status: c('Status'), type: c('Sap Movement Type'), doc: c('SAP Material Document'), wo: c('Work Order') || c('Workorder'), lines: lines, apv: apv.replace(/&amp;/g, '&'), by: by.trim() };
+  return { more: /_page=\d/.test(h), name: c('Name'), status: c('Status'), type: c('Sap Movement Type'), doc: c('SAP Material Document'), wo: c('Work Order') || c('Workorder'), lines: lines, apv: apv.replace(/&amp;/g, '&'), by: by.trim() };
 }
 function mcApprove_(id, P) {
   if (!P.apv) throw new Error((P.name || id) + ' ไม่มีปุ่ม Approve ให้กด (สถานะ ' + (P.status || '?') + ')');
@@ -1069,7 +1069,9 @@ function cabJob_(b, me, pg, log, tag) {
     b.pv = 2;
   }
   /* 1. status of docs already made */
-  b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid); s.st = P.status; s.doc = P.doc; s.err = '';
+  b.steps.forEach(s => { if (s.mcid && s.st !== 'Approved') { const P = mcRead_(s.mcid), was = CAB_OK_ST_.indexOf(s.st); s.st = P.status; s.doc = P.doc; s.err = '';
+    /* sent back by an approver (Return/Refuse): a person fixes it in CRM; the app never approves it again by itself */
+    if (was >= 2 && CAB_OK_ST_.indexOf(P.status) >= 0 && CAB_OK_ST_.indexOf(P.status) < 2) { s.err = s.mc + ' ถูก Return กลับมา (' + P.status + ') ให้แก้ใน CRM แล้ว Approve เอง จากนั้นกด ลองใหม่'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); return; }
     /* refused / cancelled in CRM: the job cannot go on by itself, say so (the person decides) */
     if (CAB_OK_ST_.indexOf(P.status) < 0) { s.err = s.mc + ' สถานะ ' + P.status + ' ใน CRM'; b.err = s.err; log.push('✗ ' + tag + ': ' + s.err); } } });
   if (b.err) return;
@@ -1109,6 +1111,7 @@ function cabJob_(b, me, pg, log, tag) {
       if (P.status === 'Initial') { pg(s.mc + ' · Approve รอบ 1', 0.4); P = mcApprove_(s.mcid, P); }
       s.st = P.status;
       /* lines already in CRM count as done (a line saved by a try that then failed is not added twice) */
+      if (P.more) throw new Error(s.mc + ' มีสายเกิน 10 บรรทัด แอปนับเองไม่ได้ ให้เช็คใน CRM');
       const have = P.lines;
       if (have > s.pieces.length) throw new Error(s.mc + ' มีสาย ' + have + ' บรรทัด มากกว่าที่ต้องมี (' + s.pieces.length + ') ให้เช็คใน CRM');
       s.pieces.forEach((p, pi) => {
