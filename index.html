@@ -19,7 +19,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans
 .strip h1{margin:0;font:600 24px/1.1 "Space Grotesk","IBM Plex Sans Thai",sans-serif}.strip span{font-size:13px;opacity:.9}
 .wrap{max-width:1100px;margin:0 auto;padding:12px max(3vw,12px) calc(96px + env(safe-area-inset-bottom))}
 .tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;border-top:1px solid var(--line);background:var(--bg);box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
-.tabs a{flex:1 1 0;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;text-decoration:none;color:var(--mut);font-weight:600;font-size:11.5px;border-radius:12px}
+.tabs a{flex:1 1 auto;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;white-space:nowrap;text-decoration:none;color:var(--mut);font-weight:600;font-size:11.5px;border-radius:12px}
 .tabs a svg{width:22px;height:22px}.tabs a.cur{color:var(--blue);background:var(--zone)}.tabs a.soon{opacity:.45}
 .subtabs{display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;margin:-4px 0 12px}.subtabs:empty{display:none}.subtabs a{flex:none;padding:6px 12px;border-radius:16px;text-decoration:none;color:var(--ink);background:var(--zone);font-size:14px}.subtabs a.cur{background:var(--blue);color:#fff}
 .tally{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:8px}
