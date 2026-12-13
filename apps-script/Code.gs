@@ -202,12 +202,13 @@ function enrich_(items) {
  * Every change made here shows in CRM under that account.
  * ===================================================================== */
 const CRM_A = '/app/index.php';
-/* Approve page: each approver keeps their own CRM login in Script Properties
-   (CRM_USER_CW / CRM_PASS_CW = ชาญวิทย์, ..._ST = สุรเทพ); requests then run as that person. No separate PIN (AMORN 2026-12-13) */
+/* Approve page: each approver keeps their own CRM login + their own PIN in Script Properties
+   (CRM_USER_CW / CRM_PASS_CW / APV_PIN_CW = ชาญวิทย์, ..._ST = สุรเทพ); requests then run as that person */
 const APV_WHO_ = { CW: 'ชาญวิทย์', ST: 'สุรเทพ' };
 function apvAcc_(b) {
-  const w = String(b.who || '');
+  const w = String(b.who || ''), pin = PropertiesService.getScriptProperties().getProperty('APV_PIN_' + w);
   if (!APV_WHO_[w]) throw new Error('ไม่รู้จักผู้อนุมัติ');
+  if (!pin || String(b.apin || '') !== pin) throw new Error('PIN ผู้อนุมัติไม่ถูก');
   ACC_ = '_' + w;
   return w;
 }
