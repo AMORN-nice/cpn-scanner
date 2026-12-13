@@ -508,12 +508,13 @@ function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4
 const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false};
 const apvMod=d=>d.m==='S'?'stockTransfers':'materialsControls';
 function aprView(v){
-  if(!apv.pin&&document.activeElement&&document.activeElement.id==='apin'&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
+  if(!apv.pin&&document.activeElement&&/^ap(in|who)$/.test(document.activeElement.id)&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
   if(!apv.pin){v.innerHTML=`<p class="help">หน้าสำหรับผู้อนุมัติ เลือกชื่อแล้วใส่ PIN ของตัวเอง (ต้องใส่ทุกครั้งที่เปิดหน้านี้)</p>
-    <div class="row">${Object.entries(APVN).map(([w,n])=>`<button data-ap="pick" data-w="${w}"${apv.pick===w?' class="pri"':''} style="flex:1;min-height:56px;font-size:18px">${esc(n)}</button>`).join('')}</div>
-    <form class="row" id="apf"${apv.pick?'':' hidden'}><input class="grow" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN ของ${esc(APVN[apv.pick]||'')}"><button class="pri">เข้าใช้</button></form>`;
-    $('#apf').onsubmit=async e=>{e.preventDefault();const pin=$('#apin').value.trim();if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
-    if(apv.pick)$('#apin').focus();return}
+    <form id="apf"><div class="row"><select class="grow" id="apwho"><option value="">เลือกชื่อ</option>${Object.entries(APVN).map(([w,n])=>`<option value="${w}"${apv.pick===w?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="row"><input class="grow" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="pri">เข้าใช้</button></div></form>`;
+    $('#apwho').onchange=e=>{apv.pick=e.target.value};
+    $('#apf').onsubmit=async e=>{e.preventDefault();apv.pick=$('#apwho').value;const pin=$('#apin').value.trim();if(!apv.pick){toast('เลือกชื่อก่อน');return}if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
+    return}
   const L=(S.apq||[]).filter(d=>d.w===apv.who).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   for(const k of [...apv.sel])if(!L.some(d=>d.k===k))apv.sel.delete(k);
   const n=apv.sel.size,open=new Set([...v.querySelectorAll('details[data-apk][open]')].map(x=>x.dataset.apk));
@@ -533,7 +534,6 @@ async function apvRun(keys,act){if(crmBusy||apv.busy){toast('กำลังท�
   try{for(;i<keys.length;i++){try{const j=await api({action:'crm_apv_do',who:apv.who,apin:apv.pin,k:keys[i],act});log.push((j.skip?'– ':'✓ ')+j.msg);apv.sel.delete(keys[i])}catch(err){log.push('✗ '+names[i]+': '+String(err));if(/PIN/.test(String(err)))break}}}
   finally{stop();apv.busy=crmBusy=false;crmShow('<b>เสร็จแล้ว</b>'+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)));load()}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ap]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.ap;
-  if(a==='pick'){apv.pick=b.dataset.w;render();return}
   if(a==='out'){apv.who='';apv.pin='';apv.pick='';apv.sel.clear();render();return}
   if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอพี่ชาญวิทย์','ดึงใบเสร็จแล้ว');return}
   if(a==='do1'){apvRun([b.dataset.k],b.dataset.act);return}
