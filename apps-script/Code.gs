@@ -63,6 +63,9 @@ function doPost(e) {
   if (/^crm_|^ret_/.test(b.action || '')) {
     try {
       if (b.action === 'crm_test') return out_(crmTest_());
+      if (b.action === 'crm_apv_login') { apvAcc_(b); return out_({ ok: true, who: APV_WHO_[b.who] }); }
+      if (b.action === 'crm_apv_pull') return out_(apvPull_(apvAcc_(b)));
+      if (b.action === 'crm_apv_do') return out_(apvDo_(apvAcc_(b), String(b.k || ''), b.act === 'refuse' ? 'refuse' : 'approve'));
       if (b.action === 'crm_apv_peek') { apvAcc_(b); const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'crm_peek') { const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'ret_run') return out_(retRun_(b.id));
@@ -96,7 +99,7 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {};
+  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {}, apq = {};
   let rxAt = '', rxTop = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
@@ -109,6 +112,8 @@ function state_() {
     /* cable cutting jobs (ตัดสาย): sn = job id, note = JSON, empty note = cancelled */
     if (l.action === 'cab') { if (l.note) { try { cab[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete cab[l.sn]; return; }
     /* item list of an incoming STRF, written by the CRM check (strfi): sn = STRF name, note = JSON */
+    /* อนุมัติใบงาน: sn = doc key (S<id> STRF, M<id> REQ/RET), note = JSON of the doc, empty note = no longer waiting */
+    if (l.action === 'apq') { if (l.note) { try { apq[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete apq[l.sn]; return; }
     if (l.action === 'strfi') { try { strfs[l.sn] = JSON.parse(l.note); } catch (e) {} return; }
     if (l.action === 'rxat') { rxAt = l.time; if (l.note) rxTop = l.note; return; }
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
@@ -126,7 +131,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), cab: Object.values(cab), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), cab: Object.values(cab), apq: Object.values(apq), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -1139,4 +1144,77 @@ function cabJob_(b, me, pg, log, tag) {
       s.st = P.status; s.doc = P.doc; s.lines = P.lines;
     } catch (e) { s.err = e.message; b.err = (s.mc || s.kind + ' ' + s.wo) + ': ' + e.message; log.push('✗ ' + tag + ': ' + b.err); }
   });
+}
+
+
+/* ===== อนุมัติใบงาน (AMORN 2026-12-13): ชาญวิทย์ / สุรเทพ Approve or Refuse STRF / REQ / RET from the phone =====
+   The queue lives in the sheet (CRM is slow). Only ชาญวิทย์'s "ดึงใบใหม่" searches CRM: docs whose Owner is him (Owner = whoever's turn it is).
+   สุรเทพ's list = docs from that list whose next turn is his. Pressing a button re-reads that one doc first: if it is no longer
+   waiting for this person (done in CRM already) it is skipped and the sheet is updated. Runs as the approver's own CRM login. */
+const APV_ID_ = { CW: 179, ST: 166 };
+const APV_MOD_ = { S: ['stockTransfers', 'StockTransfersSearchForm', 'StockTransfer_page'], M: ['materialsControls', 'MaterialsControlsSearchForm', 'MaterialsControl_page'] };
+const apvWhoOf_ = owner => /ชาญวิทย์/.test(owner) ? 'CW' : /สุรเทพ/.test(owner) ? 'ST' : '';
+function apvRead_(m, id) {
+  const mod = APV_MOD_[m][0], h = crm_(CRM_A + '/' + mod + '/default/details?id=' + id), c = n => cell_(h, n).text;
+  const owner = ((txt_(h).match(/\|\s*Owner\s+(.+?)\s*\|/) || [])[1] || '').trim(), name = c('Name');
+  const rowRe = m === 'S' ? /stockTransferItems\/default\/details\?id=/ : /billofMaterials\/default\/details\?id=/, items = [];
+  /* item rows: STRF = Name | TRF | RCV | Supplied | Received | Serial, REQ/RET = Name | Unit | Planned | Supply/Receive | Serial/Drum */
+  const seen = {};
+  const add = html => { let n = 0; html.split(/<tr[\s>]/).slice(1).filter(r => rowRe.test(r)).forEach(r => { const rid = (r.match(/details\?id=(\d+)/) || [])[1], t = tds_(r).map(txt_); if (t.length >= 5 && !seen[rid]) { seen[rid] = 1; n++; items.push(m === 'S' ? { n: t[0], q: t[3], s: t[5] || '' } : { n: t[0], q: t[3] + ' ' + t[1], s: t[4] }); } }); return n; };
+  add(h);
+  const pg = (h.match(/href="([^"]*(?:StockTransferItem|BillofMaterial)_page=\d+[^"]*)"/) || [])[1];
+  if (pg) for (let n = 2; n <= 10; n++) { if (!add(crm_(pg.replace(/&amp;/g, '&').replace(/_page=\d+/, '_page=' + n)))) break; }
+  const d = { k: m + id, m: m, id: String(id), t: m === 'S' ? 'STRF' : /^RET/i.test(name) ? 'RET' : 'REQ', name: name, status: c('Status'), owner: owner, w: apvWhoOf_(owner),
+    desc: c('Description').slice(0, 400), items: items, at: new Date().toISOString(),
+    canA: h.indexOf(mod + '/default/approve?id=' + id) >= 0, canR: h.indexOf(mod + '/default/refuse?id=' + id) >= 0 };
+  if (m === 'S') Object.assign(d, { from: c('From Location'), to: c('To Location'), wo: c('Workorder'), site: c('Site'), by: c('Requestor') });
+  else Object.assign(d, { from: c('Warehouse'), to: c('Contractor'), wo: c('Work Order'), site: '', by: c('Supervisor') });
+  return d;
+}
+/* sheet row for a doc: kept while it waits for ชาญวิทย์ or สุรเทพ, removed otherwise */
+const apvEntry_ = d => ({ sn: d.k, action: 'apq', note: d.w && /^Pending/i.test(d.status) ? JSON.stringify(Object.assign({}, d, { canA: undefined, canR: undefined })) : '', by: sysBy_('ระบบอนุมัติ'), time: new Date().toISOString() });
+function apvPull_(w) {
+  if (w !== 'CW') return { ok: true, log: ['รายการของพี่สุรเทพมาจากใบที่พี่ชาญวิทย์ดึงไว้ ไม่ต้องดึงเอง'] };
+  const known = {}; (state_().apq || []).forEach(d => known[d.k] = d);
+  const out = [], log = []; let added = 0, same = 0;
+  Object.keys(APV_MOD_).forEach(m => {
+    const [mod, F, PG] = APV_MOD_[m];
+    const url = n => CRM_A + '/' + mod + '/default/list?' + form_([[F + '[anyMixedAttributes]', ''], [F + '[dynamicClauses][0][attributeIndexOrDerivedType]', 'owner'], [F + '[dynamicClauses][0][structurePosition]', '1'], [F + '[dynamicClauses][0][owner][id]', String(APV_ID_[w])], [F + '[dynamicStructure]', '1']].concat(n > 1 ? [[PG, n]] : []));
+    const rows = [];
+    try {
+      for (let n = 1, total = 0; n <= 30 && !late_(); n++) {
+        prog_('ค้นใบที่รอ' + APV_WHO_[w] + ' (' + (m === 'S' ? 'STRF' : 'REQ/RET') + ') · หน้า ' + n, (m === 'S' ? 0 : 0.5) + 0.2 * Math.min(1, n * 10 / (total || 50)));
+        const h = crm_(url(n));
+        if (n === 1) total = +((h.match(/class="summary"[^>]*>([^<]*)/) || [])[1] || '').replace(/[^\d]/g, '') || 0;
+        const r = rows_html_(itemsTable_(h)).map(td => ({ id: ((td.join('').match(new RegExp(mod + '/default/details\\?id=(\\d+)')) || [])[1]) || '', c: td.map(txt_) })).filter(x => x.id);
+        if (!r.length) break;
+        rows.push(...r);
+        if (n * 10 >= total) break;
+      }
+    } finally { crm_(CRM_A + '/' + mod + '/default/list?clearingSearch=1'); }
+    const wait = rows.filter(r => /^Pending/i.test(r.c[2] || ''));
+    wait.forEach((r, i) => {
+      if (late_()) return;
+      const k = m + r.id;
+      if (known[k] && known[k].status === r.c[2] && known[k].w === w) { same++; return; }
+      prog_('อ่านใบ ' + r.c[1], (m === 'S' ? 0.2 : 0.7) + 0.3 * i / wait.length);
+      try { const d = apvRead_(m, r.id); if (d.w) { out.push(apvEntry_(d)); added++; } }
+      catch (e) { log.push('✗ ' + r.c[1] + ': ' + e.message); }
+    });
+  });
+  logLocked_(out);
+  log.unshift('ใบที่รอ' + APV_WHO_[w] + ': ใหม่/เปลี่ยน ' + added + ' ใบ · มีในชีตแล้ว ' + same + ' ใบ' + (late_() ? ' · หมดเวลา กดดึงอีกครั้งเพื่อทำต่อ' : ''));
+  return { ok: true, log: log };
+}
+function apvDo_(w, k, act) {
+  const m = k[0], id = k.slice(1);
+  if (!APV_MOD_[m] || !/^\d+$/.test(id)) throw new Error('ไม่รู้จักใบนี้');
+  const mod = APV_MOD_[m][0], P = apvRead_(m, id);
+  if (P.w !== w || !P.canA) { logLocked_([apvEntry_(P)]); return { ok: true, skip: true, msg: P.name + ' ไม่ได้รอ' + APV_WHO_[w] + 'แล้ว (สถานะ ' + (P.status || '?') + ') ข้ามไป' }; }
+  if (act === 'refuse' && !P.canR) throw new Error(P.name + ' ไม่มีปุ่ม Refuse');
+  crm_(CRM_A + '/' + mod + '/default/' + act + '?id=' + id);
+  const Q = apvRead_(m, id);
+  logLocked_([apvEntry_(Q)]);
+  if (Q.status === P.status && Q.owner === P.owner) throw new Error(P.name + ' กด ' + act + ' แล้วสถานะไม่เปลี่ยน (' + (Q.status || '?') + ') ลองทำใน CRM');
+  return { ok: true, done: true, msg: P.name + ' ' + (act === 'refuse' ? 'Refuse' : 'Approve') + ' แล้ว → ' + (Q.status || '?') + (Q.w ? ' (คิว' + APV_WHO_[Q.w] + ')' : '') };
 }

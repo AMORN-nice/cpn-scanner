@@ -228,7 +228,7 @@ const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V
 field:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V9M17 13V9"/><path d="M14.8 6.2a3.5 3.5 0 0 1 4.4 0M4.8 6.2a3.5 3.5 0 0 1 4.4 0"/><path d="M7 16.5h.01M10.5 16.5h.01M14 16.5h3"/>',box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',set:'<path d="M19.0 10.4 L21.5 10.8 L21.5 13.2 L19.0 13.6 L18.1 15.9 L19.6 17.9 L17.9 19.6 L15.9 18.1 L13.6 19.0 L13.2 21.5 L10.8 21.5 L10.4 19.0 L8.1 18.1 L6.1 19.6 L4.4 17.9 L5.9 15.9 L5.0 13.6 L2.5 13.2 L2.5 10.8 L5.0 10.4 L5.9 8.1 L4.4 6.1 L6.1 4.4 L8.1 5.9 L10.4 5.0 L10.8 2.5 L13.2 2.5 L13.6 5.0 L15.9 5.9 L17.9 4.4 L19.6 6.1 L18.1 8.1 Z"/><circle cx="12" cy="12" r="3"/>',
 cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',no:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',q:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h0"/>'};
 const MENUIC=['count','find','cut','field','box','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
-const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รับของ',[['rx','รับของเข้า']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
+const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รอกด Approve',[['rx','รับของเข้า'],['aprv','อนุมัติใบงาน']]],['ตั้งค่า',[['settings','ตั้งค่า']]]];
 function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
   $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[0])}</a>`).join('');
   $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
@@ -290,6 +290,8 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     (S.rx===undefined||!Array.isArray(S.rx)?'<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>':
     l.length?l.map(x=>`<div class="grp"><b><a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(x.id)}" target="_blank" rel="noopener">${esc(x.name)}</a></b><span class="pill p-cut">${esc(x.status)}</span><span>จาก ${esc(x.from)} · ${esc(x.date||'')} · ${(x.items||[]).length} รายการ</span><small>${esc([x.wo&&'WO '+x.wo,x.so&&'SO '+x.so,x.site&&'Site '+x.site,x.requestor&&'ผู้ขอ '+x.requestor].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(x.desc||'')}</small></div>
       <table class="stack"><thead><tr><th>ชื่อ</th><th>Serial</th><th>จำนวน</th><th>RCV</th></tr></thead><tbody>${(x.items||[]).map(t=>`<tr><td>${esc(t.name)}</td><td>${esc(t.sn)}</td><td>${esc(t.qty)}</td><td>${t.rcv?'✓':''}</td></tr>`).join('')}</tbody></table>`).join(''):'<div class="empty">ไม่มีใบที่รอรับ</div>');return}
+  if(tab!=='aprv'&&apv.pin)apv.pin='';/* the approver PIN is asked every time this page is opened (AMORN 2026-12-13) */
+  if(tab==='aprv'){aprView(v);return}
   if(tab==='ret'){retView(v);return}
   if(tab==='inst'){instView(v);return}
   if(tab==='cable'){cabView(v);return}
@@ -500,6 +502,46 @@ function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4
   if(kd==='node')return`จะทำ: CPN1-คลังชุมพร → <b>ASSET@ITEL_Site</b> · Site <b>${esc(c.dest)}</b>${wo?' · ใน '+esc(c.wo):' · ไม่มี WO (เปิดใบจากเมนู Stock Transfer)'}`;
   if(kd==='customer')return wo?`จะทำ: CPN1-คลังชุมพร → <b>ASSET@Customer</b> (${esc(c.dest)}) · ใน ${esc(c.wo)}`:'<span style="color:var(--bad)">ตัดเข้าลูกค้าต้องมีเลข WO</span>';
   return'<span style="color:var(--bad)">ใส่ปลายทางเป็น Node (เช่น CPN-NPO) หรือ VPN ลูกค้า</span>'}
+/* ---------- อนุมัติใบงาน: ชาญวิทย์ / สุรเทพ Approve or Refuse STRF / REQ / RET (AMORN 2026-12-13) ----------
+   Log in = pick the name + that person's PIN (kept only in memory, asked again each time). The list comes from the sheet;
+   only ชาญวิทย์'s "ดึงใบใหม่" goes to CRM. Each press re-checks that one doc in CRM first and skips it if it was already done there. */
+const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false};
+const apvMod=d=>d.m==='S'?'stockTransfers':'materialsControls';
+function aprView(v){
+  if(!apv.pin&&document.activeElement&&document.activeElement.id==='apin'&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
+  if(!apv.pin){v.innerHTML=`<p class="help">หน้าสำหรับผู้อนุมัติ เลือกชื่อแล้วใส่ PIN ของตัวเอง (ต้องใส่ทุกครั้งที่เปิดหน้านี้)</p>
+    <div class="row">${Object.entries(APVN).map(([w,n])=>`<button data-ap="pick" data-w="${w}"${apv.pick===w?' class="pri"':''} style="flex:1;min-height:56px;font-size:18px">${esc(n)}</button>`).join('')}</div>
+    <form class="row" id="apf"${apv.pick?'':' hidden'}><input class="grow" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN ของ${esc(APVN[apv.pick]||'')}"><button class="pri">เข้าใช้</button></form>`;
+    $('#apf').onsubmit=async e=>{e.preventDefault();const pin=$('#apin').value.trim();if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
+    if(apv.pick)$('#apin').focus();return}
+  const L=(S.apq||[]).filter(d=>d.w===apv.who).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  for(const k of [...apv.sel])if(!L.some(d=>d.k===k))apv.sel.delete(k);
+  const n=apv.sel.size,open=new Set([...v.querySelectorAll('details[data-apk][open]')].map(x=>x.dataset.apk));
+  v.innerHTML=`<div class="row"><b class="grow">เข้าใช้เป็น ${esc(APVN[apv.who])}</b><button data-ap="out">ออก</button></div>
+    ${apv.who==='CW'?`<div class="row"><button class="pri" data-ap="pull"${apv.busy?' disabled':''}>ดึงใบใหม่จาก CRM</button><span class="note">ดึงเฉพาะใบที่รอพี่ชาญวิทย์ (STRF / REQ / RET)</span></div>`:'<p class="help">ใบที่พี่ชาญวิทย์กดผ่านแล้ว และถึงคิวพี่สุรเทพ</p>'}
+    ${L.length?`<label class="row" style="gap:6px"><input type="checkbox" data-ap="all"${n&&n===L.length?' checked':''} style="min-height:0;width:22px;height:22px"> เลือกทั้งหมด (${L.length} ใบ)</label>
+    <div class="row"><button class="okb" data-ap="many" data-act="approve"${n&&!apv.busy?'':' disabled'}>Approve ที่เลือก (${n})</button><button class="badb" data-ap="many" data-act="refuse"${n&&!apv.busy?'':' disabled'}>Refuse ที่เลือก (${n})</button></div>`+
+    L.map(d=>`<div class="card"><div class="row" style="margin:0;align-items:center"><input type="checkbox" data-ap="one" data-k="${esc(d.k)}"${apv.sel.has(d.k)?' checked':''} aria-label="เลือก" style="min-height:0;width:22px;height:22px">
+      <b class="grow"><a href="${CRMHOME}/${apvMod(d)}/default/details?id=${encodeURIComponent(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a></b><span class="pill p-cut">${esc(d.t)}</span><span class="pill p-none">${esc(d.status)}</span></div>
+      <div class="note">${esc([d.from&&d.to?d.from+' → '+d.to:d.from||d.to,d.wo&&'WO '+d.wo,d.site&&'Site '+d.site,d.by&&(d.m==='S'?'ผู้ขอ ':'Supervisor ')+d.by].filter(Boolean).join(' · '))}</div>${d.desc?`<div class="note">${esc(d.desc)}</div>`:''}
+      <details data-apk="${esc(d.k)}"${open.has(d.k)?' open':''}><summary>รายการของในใบ (${(d.items||[]).length})</summary><table class="stack"><thead><tr><th>ชื่อ</th><th>จำนวน</th><th>Serial / Drum</th></tr></thead><tbody>${(d.items||[]).map(t=>`<tr><td>${esc(t.n)}</td><td>${esc(t.q)}</td><td>${esc(t.s)}</td></tr>`).join('')}</tbody></table></details>
+      <div class="row" style="margin:6px 0 0"><button class="okb" data-ap="do1" data-act="approve" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Approve</button><button class="badb" data-ap="do1" data-act="refuse" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Refuse</button></div></div>`).join(''):`<div class="empty">ไม่มีใบที่รอ${esc(APVN[apv.who])}${apv.who==='CW'?' (กดดึงใบใหม่จาก CRM)':''}</div>`}`}
+async function apvRun(keys,act){if(crmBusy||apv.busy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}
+  const names=keys.map(k=>((S.apq||[]).find(d=>d.k===k)||{}).name||k);
+  if(!confirm((act==='refuse'?'Refuse ':'Approve ')+keys.length+' ใบ?\n'+names.join('\n')))return;
+  apv.busy=crmBusy=true;render();const log=[];let i=0;const stop=progStart((act==='refuse'?'Refuse':'Approve')+' '+keys.length+' ใบ',()=>`· ใบที่ ${Math.min(i+1,keys.length)} จาก ${keys.length}`);
+  try{for(;i<keys.length;i++){try{const j=await api({action:'crm_apv_do',who:apv.who,apin:apv.pin,k:keys[i],act});log.push((j.skip?'– ':'✓ ')+j.msg);apv.sel.delete(keys[i])}catch(err){log.push('✗ '+names[i]+': '+String(err));if(/PIN/.test(String(err)))break}}}
+  finally{stop();apv.busy=crmBusy=false;crmShow('<b>เสร็จแล้ว</b>'+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)));load()}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ap]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.ap;
+  if(a==='pick'){apv.pick=b.dataset.w;render();return}
+  if(a==='out'){apv.who='';apv.pin='';apv.pick='';apv.sel.clear();render();return}
+  if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอพี่ชาญวิทย์','ดึงใบเสร็จแล้ว');return}
+  if(a==='do1'){apvRun([b.dataset.k],b.dataset.act);return}
+  if(a==='many'){apvRun([...apv.sel],b.dataset.act);return}});
+document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.ap)return;
+  if(t.dataset.ap==='all'){const L=(S.apq||[]).filter(d=>d.w===apv.who);if(t.checked)L.forEach(d=>apv.sel.add(d.k));else apv.sel.clear();render()}
+  else if(t.dataset.ap==='one'){t.checked?apv.sel.add(t.dataset.k):apv.sel.delete(t.dataset.k);render()}});
+
 function findView(v){if(!$('#findf')){v.innerHTML=`<p class="help">ค้นว่า Serial อยู่ที่ไหนใน CRM ตอนนี้ และใบล่าสุดคือใบอะไร แล้วสร้างงานตัด ติดตั้ง หรือคืนของต่อได้จากผลค้นหา</p>
     <div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
