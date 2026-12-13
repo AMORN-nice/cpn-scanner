@@ -63,6 +63,7 @@ function doPost(e) {
   if (/^crm_|^ret_/.test(b.action || '')) {
     try {
       if (b.action === 'crm_test') return out_(crmTest_());
+      if (b.action === 'crm_apv_peek') { apvAcc_(b); const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'crm_peek') { const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'ret_run') return out_(retRun_(b.id));
       if (b.action === 'ret_sync') return out_(retSync_());
@@ -201,9 +202,21 @@ function enrich_(items) {
  * Every change made here shows in CRM under that account.
  * ===================================================================== */
 const CRM_A = '/app/index.php';
+/* Approve page: each approver keeps their own CRM login + their own PIN in Script Properties
+   (CRM_USER_CW / CRM_PASS_CW / APV_PIN_CW = ชาญวิทย์, ..._ST = สุรเทพ); requests then run as that person */
+const APV_WHO_ = { CW: 'ชาญวิทย์', ST: 'สุรเทพ' };
+function apvAcc_(b) {
+  const w = String(b.who || ''), pin = PropertiesService.getScriptProperties().getProperty('APV_PIN_' + w);
+  if (!APV_WHO_[w]) throw new Error('ไม่รู้จักผู้อนุมัติ');
+  if (!pin || String(b.apin || '') !== pin) throw new Error('PIN ผู้อนุมัติไม่ถูก');
+  ACC_ = '_' + w;
+  return w;
+}
 function crmBase_() { return (PropertiesService.getScriptProperties().getProperty('CRM_BASE') || 'http://203.151.143.173:8080').replace(/\/+$/, ''); }
-function jar_() { try { return JSON.parse(CacheService.getScriptCache().get('crmjar') || '{}'); } catch (e) { return {}; } }
-function saveJar_(j) { CacheService.getScriptCache().put('crmjar', JSON.stringify(j), 21600); }
+/* which CRM account this request uses: '' = the sheet's own (CRM_USER), '_CW' / '_ST' = an approver's own login (Approve page, AMORN 2026-12-13) */
+let ACC_ = '';
+function jar_() { try { return JSON.parse(CacheService.getScriptCache().get('crmjar' + ACC_) || '{}'); } catch (e) { return {}; } }
+function saveJar_(j) { CacheService.getScriptCache().put('crmjar' + ACC_, JSON.stringify(j), 21600); }
 function cookieHeader_(j) { return Object.keys(j).map(k => k + '=' + j[k]).join('; '); }
 function takeCookies_(j, resp) {
   const h = resp.getAllHeaders(); let sc = h['Set-Cookie'] || h['set-cookie'] || [];
@@ -228,8 +241,8 @@ function rawReq_(path, opt) {
   return { url: url, code: resp.getResponseCode(), body: resp.getContentText('UTF-8') };
 }
 function crmLogin_() {
-  const P = PropertiesService.getScriptProperties(), u = P.getProperty('CRM_USER'), pw = P.getProperty('CRM_PASS');
-  if (!u || !pw) throw new Error('ยังไม่ได้ใส่ CRM_USER / CRM_PASS ใน Script Properties');
+  const P = PropertiesService.getScriptProperties(), u = P.getProperty('CRM_USER' + ACC_), pw = P.getProperty('CRM_PASS' + ACC_);
+  if (!u || !pw) throw new Error('ยังไม่ได้ใส่ CRM_USER' + ACC_ + ' / CRM_PASS' + ACC_ + ' ใน Script Properties');
   saveJar_({});
   const page = rawReq_(CRM_A + '/zurmo/default/login');
   const tok = csrf_(page.body);
