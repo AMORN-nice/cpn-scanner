@@ -505,7 +505,7 @@ function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4
 /* ---------- อนุมัติใบงาน: ชาญวิทย์ / สุรเทพ Approve or Refuse STRF / REQ / RET (AMORN 2026-12-13) ----------
    Log in = pick the name + that person's PIN (kept only in memory, asked again each time). The list comes from the sheet;
    only ชาญวิทย์'s "ดึงใบใหม่" goes to CRM. Each press re-checks that one doc in CRM first and skips it if it was already done there. */
-const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false};
+const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false,f:''};
 const apvMod=d=>d.m==='S'?'stockTransfers':'materialsControls';
 function aprView(v){
   if(!apv.pin&&document.activeElement&&/^ap(in|who)$/.test(document.activeElement.id)&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
@@ -515,11 +515,12 @@ function aprView(v){
     $('#apwho').onchange=e=>{apv.pick=e.target.value};
     $('#apf').onsubmit=async e=>{e.preventDefault();apv.pick=$('#apwho').value;const pin=$('#apin').value.trim();if(!apv.pick){toast('เลือกชื่อก่อน');return}if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
     return}
-  const L=(S.apq||[]).filter(d=>d.w===apv.who).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const L0=(S.apq||[]).filter(d=>d.w===apv.who),L=L0.filter(d=>!apv.f||d.t===apv.f).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
   for(const k of [...apv.sel])if(!L.some(d=>d.k===k))apv.sel.delete(k);
   const n=apv.sel.size,open=new Set([...v.querySelectorAll('details[data-apk][open]')].map(x=>x.dataset.apk));
   v.innerHTML=`<div class="row"><b class="grow">เข้าใช้เป็น ${esc(APVN[apv.who])}</b><button data-ap="out">ออก</button></div>
     ${apv.who==='CW'?`<div class="row"><button class="pri" data-ap="pull"${apv.busy?' disabled':''}>ดึงใบใหม่จาก CRM</button><span class="note">ดึงเฉพาะใบที่รอพี่ชาญวิทย์ (STRF / REQ / RET)</span></div>`:'<p class="help">ใบที่พี่ชาญวิทย์กดผ่านแล้ว และถึงคิวพี่สุรเทพ</p>'}
+    <div class="row">${['STRF','REQ','RET'].map(t=>`<button data-ap="f" data-t="${t}"${apv.f===t?' class="pri"':''}>${t} (${L0.filter(d=>d.t===t).length})</button>`).join('')}</div>
     ${L.length?`<label class="row" style="gap:6px"><input type="checkbox" data-ap="all"${n&&n===L.length?' checked':''} style="min-height:0;width:22px;height:22px"> เลือกทั้งหมด (${L.length} ใบ)</label>
     <div class="row"><button class="okb" data-ap="many" data-act="approve"${n&&!apv.busy?'':' disabled'}>Approve ที่เลือก (${n})</button><button class="badb" data-ap="many" data-act="refuse"${n&&!apv.busy?'':' disabled'}>Refuse ที่เลือก (${n})</button></div>`+
     L.map(d=>`<div class="card"><div class="row" style="margin:0;align-items:center"><input type="checkbox" data-ap="one" data-k="${esc(d.k)}"${apv.sel.has(d.k)?' checked':''} aria-label="เลือก" style="min-height:0;width:22px;height:22px">
@@ -534,12 +535,13 @@ async function apvRun(keys,act){if(crmBusy||apv.busy){toast('กำลังท�
   try{for(;i<keys.length;i++){try{const j=await api({action:'crm_apv_do',who:apv.who,apin:apv.pin,k:keys[i],act});log.push((j.skip?'– ':'✓ ')+j.msg);apv.sel.delete(keys[i])}catch(err){log.push('✗ '+names[i]+': '+String(err));if(/PIN/.test(String(err)))break}}}
   finally{stop();apv.busy=crmBusy=false;crmShow('<b>เสร็จแล้ว</b>'+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)));load()}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ap]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.ap;
+  if(a==='f'){apv.f=apv.f===b.dataset.t?'':b.dataset.t;apv.sel.clear();render();return}/* press again = show all */
   if(a==='out'){apv.who='';apv.pin='';apv.pick='';apv.sel.clear();render();return}
   if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอพี่ชาญวิทย์','ดึงใบเสร็จแล้ว');return}
   if(a==='do1'){apvRun([b.dataset.k],b.dataset.act);return}
   if(a==='many'){apvRun([...apv.sel],b.dataset.act);return}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.ap)return;
-  if(t.dataset.ap==='all'){const L=(S.apq||[]).filter(d=>d.w===apv.who);if(t.checked)L.forEach(d=>apv.sel.add(d.k));else apv.sel.clear();render()}
+  if(t.dataset.ap==='all'){const L=(S.apq||[]).filter(d=>d.w===apv.who&&(!apv.f||d.t===apv.f));if(t.checked)L.forEach(d=>apv.sel.add(d.k));else apv.sel.clear();render()}
   else if(t.dataset.ap==='one'){t.checked?apv.sel.add(t.dataset.k):apv.sel.delete(t.dataset.k);render()}});
 
 function findView(v){if(!$('#findf')){v.innerHTML=`<p class="help">ค้นว่า Serial อยู่ที่ไหนใน CRM ตอนนี้ และใบล่าสุดคือใบอะไร แล้วสร้างงานตัด ติดตั้ง หรือคืนของต่อได้จากผลค้นหา</p>
