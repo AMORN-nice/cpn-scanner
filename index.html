@@ -20,7 +20,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans
 .wrap{max-width:1100px;margin:0 auto;padding:12px max(3vw,12px) calc(96px + env(safe-area-inset-bottom))}
 .tabs{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;margin:0;border-top:1px solid var(--line);background:var(--bg);box-shadow:0 -2px 12px rgba(0,0,0,.08);padding:4px 2px calc(4px + env(safe-area-inset-bottom))}
 .tabs a{flex:1 1 0;max-width:120px;margin:0 auto;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;white-space:nowrap;text-decoration:none;color:var(--mut);font-weight:600;font-size:11.5px;border-radius:12px}
-.tabs a svg{width:22px;height:22px}.tabs a.cur{color:var(--blue);background:var(--zone)}.tabs a.soon{opacity:.45}
+.tabs a svg{width:22px;height:22px}.tabs a.cur{color:var(--blue);background:var(--zone)}.tabs a.soon{opacity:.45}.tabs a{position:relative}.tabs .bdg{position:absolute;top:2px;left:calc(50% + 6px);background:var(--bad);color:#fff;font-style:normal;font-size:10px;line-height:16px;min-width:16px;padding:0 4px;border-radius:8px;text-align:center}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.chips button{min-height:0;padding:5px 10px;border-radius:16px;font-size:13px}.mk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.mk a{display:block;padding:14px 12px;border:1px solid var(--line);border-radius:14px;background:var(--zone);color:var(--ink);text-decoration:none}.mk a svg{width:26px;height:26px;color:var(--blue)}.mk b{display:block;margin-top:6px}.mk small{color:var(--mut)}
 .subtabs{display:flex;flex-wrap:wrap;gap:6px;overflow-x:auto;margin:-4px 0 12px}.subtabs:empty{display:none}.subtabs a{flex:none;padding:6px 12px;border-radius:16px;text-decoration:none;color:var(--ink);background:var(--zone);font-size:14px}.subtabs a.cur{background:var(--blue);color:#fff}
 .tally{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:8px}
 .t{background:var(--zone);border-radius:6px;padding:8px 10px}.t b{display:block;font:600 clamp(16px,6.4vw,24px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}.t b .of{font-size:.62em;color:var(--mut)}.t small{color:var(--mut);font-size:12.5px}
@@ -173,9 +173,9 @@ const xRes=sn=>{const r=xchk[k(sn)];if(!r)return'<span class="note">ยังไ
 /* AMORN 2026-12-12: every item sits in exactly one box, so the 6 boxes add up to the total and match the count list */
 const part=i=>fixed(i)?'fixed':st(i).cut?'cut':cur(i)==='found'?'found':missing(i)?(i.res==='ติดตั้ง'&&!st(i).nojob?'needcut':'lost'):'none';
 function tally(){const T=S.items.length,c={none:0,found:0,fixed:0,cut:0,needcut:0,lost:0};for(const i of S.items)c[part(i)]++;const done=T-c.none,pc=T?Math.round(done/T*100):0;
-  $('#tally').innerHTML=`<div class="tp"><div class="row" style="margin:0;justify-content:space-between"><b>ตรวจแล้ว ${done}/${T} ชิ้น</b><span class="note">${pc}%</span></div><div class="bar"><i style="width:${pc}%"></i></div></div>`+
-    [['ยังไม่ได้ตรวจ',c.none,'clock',''],['พบ',c.found,'ok','g'],['ของติดคลัง',c.fixed,'box','g'],['ตัดออกแล้ว',c.cut,'cut','o'],['รอตัดตามงาน',c.needcut,'no','r'],['หาไม่เจอ',c.lost,'q','r']].map(([a,b,ic,cl])=>`<div class="t"><span class="ic ${cl}">${SV(IC[ic])}</span><b>${b}</b><small>${a}</small></div>`).join('')+
-    `<div class="note" style="grid-column:1/-1">ทุกชิ้นอยู่ช่องเดียว รวม 6 ช่อง = ${T} · "รอตัดตามงาน" กับ "หาไม่เจอ" คือของที่ไม่พบ แยกตามว่ามีงานให้ตัดหรือไม่</div>`}
+  $('#tally').innerHTML=`<div class="tp"><div class="row" style="margin:0;justify-content:space-between"><b>ตรวจแล้ว ${done}/${T} ชิ้น</b><span class="note">${pc}%</span></div><div class="bar"><i style="width:${pc}%"></i></div>
+    <div class="chips">${[['all','ทั้งหมด',T],['none','ยังไม่ตรวจ',c.none],['found','พบ',c.found],['fixed','ของติดคลัง',c.fixed],['cut','ตัดออกแล้ว',c.cut],['needcut','รอตัดตามงาน',c.needcut],['lost','หาไม่เจอ',c.lost]].map(([k,a,n])=>`<button data-cf="${k}"${filt.s===k?' class="pri"':''}>${a} ${n}</button>`).join('')}</div></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cf]');if(!b)return;filt.s=b.dataset.cf;render()});
 function pill(i){const s=st(i);if(s.fixed)return'<span class="pill p-found">ของติดคลัง</span>';if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count'){if(fixed(i))return`<button data-a="unfixed" data-sn="${sn}">เอาออกจากของติดคลัง</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>${cur(i)==='found'&&!st(i).cut?`<button data-a="fixed" data-sn="${sn}">ของติดคลัง</button>`:''}`}
@@ -228,12 +228,15 @@ const SV=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-w
 const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="m9 13 2 2 4-4"/>',find:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',cut:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
 field:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V9M17 13V9"/><path d="M14.8 6.2a3.5 3.5 0 0 1 4.4 0M4.8 6.2a3.5 3.5 0 0 1 4.4 0"/><path d="M7 16.5h.01M10.5 16.5h.01M14 16.5h3"/>',box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',set:'<path d="M19.0 10.4 L21.5 10.8 L21.5 13.2 L19.0 13.6 L18.1 15.9 L19.6 17.9 L17.9 19.6 L15.9 18.1 L13.6 19.0 L13.2 21.5 L10.8 21.5 L10.4 19.0 L8.1 18.1 L6.1 19.6 L4.4 17.9 L5.9 15.9 L5.0 13.6 L2.5 13.2 L2.5 10.8 L5.0 10.4 L5.9 8.1 L4.4 6.1 L6.1 4.4 L8.1 5.9 L10.4 5.0 L10.8 2.5 L13.2 2.5 L13.6 5.0 L15.9 5.9 L17.9 4.4 L19.6 6.1 L18.1 8.1 Z"/><circle cx="12" cy="12" r="3"/>',
 cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',no:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',q:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h0"/>'};
-const MENUIC=['count','find','cut','field','box','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
-const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย'],['xfer','โอน']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รอกด Approve',[['rx','รับของเข้า'],['aprv','อนุมัติใบงาน']],'Approve'],['ตั้งค่า',[['settings','ตั้งค่า']]]];
+const MENUIC=['count','find','cut','clock','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
+const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['extra','ของเกิน']]],['ค้นหา',[['find','ค้นหา SN']]],['ทำใบ',[['make','ทั้งหมด'],['cut','ตัดตามงาน'],['inst','ติดตั้งลูกค้า'],['cable','ตัดสาย'],['xfer','โอนคลัง'],['ret','คืนของ']]],['ติดตาม',[['apv','ใบเรารอ Approve'],['rx','ของกำลังเข้า'],['aprv','อนุมัติใบงาน']]],['ตั้งค่า',[['settings','ตั้งค่า'],['import','นำเข้าเดือนใหม่']]]];
 function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
-  $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[2]||x[0])}</a>`).join('');
-  $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
-  $('#tally').style.display=(g===MENU[0]||g===MENU[2])&&tab!=='cable'?'':'none'}
+  const nb=trackN();
+  $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[2]||x[0])}${i===3&&nb?`<i class="bdg">${nb}</i>`:''}</a>`).join('');
+  $('#subtabs').innerHTML=g[1].length>1&&tab!=='make'?g[1].filter(y=>y[0]!=='make').map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
+  $('#tally').style.display=tab==='count'?'':'none'}
+/* ติดตาม badge: our STRFs waiting for Approve + incoming STRFs in a Pending step */
+function trackN(){return S.items.filter(i=>st(i).cut&&st(i).strfst!=='Approved').length+(S.rx||[]).filter(x=>/^Pending/i.test(x.status||'')&&(x.items||[]).length).length}
 function render(){sync();tally();const tab=(location.hash||'#count').slice(1);nav(tab);
   if(tab!=='count'&&tab!=='ret'&&tab!=='inst'&&tab!=='find'&&stream)camStop();
   if(tab.startsWith('setup=')){setupView(tab.slice(6));return}
@@ -243,15 +246,16 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     if(!$('#cam')){v.innerHTML=`<div class="row"><button class="pri" id="camb">${CAMON}</button><button id="torch" hidden>ไฟฉาย</button><select id="lens" class="grow" hidden></select></div>
       <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
       <form class="row" id="manf"><input class="grow" id="man" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">ตกลง</button></form>
-      <div id="trayv"></div><div class="row"><input class="grow" id="q" placeholder="ค้นหา Serial ชื่อ STRF WO"><select id="s"><option value="all">ทั้งหมด</option><option value="none">ยังไม่ตรวจรอบนี้</option><option value="found">พบ</option><option value="missing">ไม่พบ</option></select></div><div id="list"></div>`;
+      <div id="trayv"></div><div class="row"><input class="grow" id="q" placeholder="ค้นหา Serial ชื่อ STRF WO"></div><div id="lostb"></div><div id="list"></div>`;
       $('#camb').onclick=()=>stream?camStop():camStart();
       $('#lens').onchange=async e=>{try{await camOpen(e.target.value);LS.set('lens',e.target.value)}catch(_){toast('เปิดเลนส์นี้ไม่ได้')}};
       $('#manf').onsubmit=e=>{e.preventDefault();const c=$('#man').value.trim();$('#man').value='';if(c){last='';onCode(c)}};
-      $('#q').value=filt.q;$('#s').value=filt.s;
-      $('#q').oninput=e=>{filt.q=e.target.value;clearTimeout(render.h);render.h=setTimeout(render,250)};$('#s').onchange=e=>{filt.s=e.target.value;render()};}
+      $('#q').value=filt.q;
+      $('#q').oninput=e=>{filt.q=e.target.value;clearTimeout(render.h);render.h=setTimeout(render,250)};}
     const old2=LS.get('scans2',[]);
     $('#trayv').innerHTML=(old2.length&&loaded?`<div class="tray" style="border-color:var(--blue)"><b>มีรายการสแกนจากหน้าเก่า ${old2.length} ตัว</b><div class="row" style="margin-top:6px"><button class="pri" data-o="imp">นำเข้ารายการนี้</button></div></div>`:'')+(tray.length?`<div class="tray"><b>สแกนเจอแต่ไม่อยู่ในรายการ (${tray.length})</b>${tray.map(c=>`<div class="row" style="margin:4px 0"><code class="grow">${esc(c)}</code><button class="cutb" data-t="add" data-c="${esc(c)}">บันทึกเป็นของเกิน</button><button data-t="del" data-c="${esc(c)}">ไม่ใช่ ลบ</button></div>`).join('')}</div>`:'');
-    const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||(filt.s==='none'?cur(i)==='none'&&!st(i).cut:filt.s==='found'?st(i).st==='found'||!!st(i).cut:st(i).st===filt.s&&!st(i).cut))&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
+    const q=filt.q.toLowerCase();const l=S.items.filter(i=>(filt.s==='all'||part(i)===filt.s)&&(!q||(i.sn+' '+i.name+' '+i.strf+' '+i.wo+' '+i.so).toLowerCase().includes(q)));
+    lists.lost=S.items.filter(isLost);$('#lostb').innerHTML=filt.s==='lost'?`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>`:'';
     /* 3 sections (found incl. cut / missing / not checked yet), each grouped by item name; sections and groups open/close and stay that way */
     const sec=i=>{const p=part(i);return p==='needcut'||p==='lost'?'missing':p},op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
     $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบ'],['cut','ตัดออกแล้ว'],['missing','ไม่พบ (รอตัดตามงาน + หาไม่เจอ)'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
@@ -270,7 +274,8 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
   if(tab==='apv'){const l=S.items.filter(i=>st(i).cut&&st(i).strfst!=='Approved'),g={};for(const i of l){const kk=st(i).cutstrf||'(ไม่ได้ใส่เลข STRF)';(g[kk]=g[kk]||[]).push(i)}lists.apv=l;
     v.innerHTML=`<p class="help">ใบ STRF ที่เปิดตัดแล้ว รอผู้อนุมัติ กดเลข STRF เพื่อเปิดใบใน CRM แล้ว approve ตามลำดับ ใบจะหายจากหน้านี้เมื่อกดเช็คแล้วสถานะใน CRM เป็น Approved</p><div class="row"><button class="pri" data-o="sync">เช็คสถานะใน CRM</button><button data-x="apv">คัดลอกไปวางใน Excel</button></div>`+
     (l.length?Object.entries(g).map(([kk,a])=>{const x=st(a[0]);return`<div class="grp"><b>${/^STRF-/.test(kk)?`<a href="${st(a[0]).strfid?'http://203.151.143.173:8080/app/index.php/stockTransfers/default/details?id='+encodeURIComponent(st(a[0]).strfid):CRM+encodeURIComponent(kk)}" target="_blank" rel="noopener">${esc(kk)}</a>`:esc(kk)}</b><span class="pill p-cut">สถานะใน CRM: ${esc(st(a[0]).strfst||'ยังไม่ได้เช็ค')}</span><span>${a.length} ชิ้น · บันทึกโดย ${esc(x.by||'-')} · ${esc((x.time||'').slice(0,10))}</span><small>${esc([x.cutwo&&'WO '+x.cutwo,destOf(a[0])&&'ปลายทาง '+destOf(a[0])].filter(Boolean).join(' · ')||job(a[0])||'')}</small></div>${table(a,'done')}`}).join(''):'<div class="empty">ไม่มีใบที่รอ Approve</div>');return}
-  if(tab==='lost'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
+  if(tab==='lost'){filt.s='lost';location.replace('#count');return}
+  if(tab==='lost_old'){const l=S.items.filter(isLost);lists.lost=l;v.innerHTML=`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>${table(l,'lost')}`;return}
   if(tab==='extra'){const L=S.extras,done=L.filter(x=>{const r=xchk[k(x.sn)];return r&&!r.busy});const sum={};for(const x of done){const r=xchk[k(x.sn)],kk=r.err?'เช็คไม่ได้':r.none?'ไม่เจอใน CRM':(r.wh||'ไม่มีแถว Active');sum[kk]=(sum[kk]||0)+1}
     v.innerHTML=`<p class="help">Serial ที่สแกนเจอในคลังแต่ไม่อยู่ในรายการรอบนี้ ระบบเก็บไว้ก่อน เลือกตัวที่จะเช็คใน CRM ได้ทีละตัว หลายตัว หรือทั้งหมด (อ่านอย่างเดียว)</p>
     <div class="row"><button class="pri" data-o="xsel">เช็คตัวที่เลือก (${xSel.size})</button><button data-o="xall">เช็คทั้งหมด (${L.length})</button>${xBusy?`<span class="note">กำลังเช็ค เหลือ ${xBusy} ตัว…</span>`:''}</div>
@@ -299,6 +304,10 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
   if(tab==='inst'){instView(v);return}
   if(tab==='cable'){cabView(v);return}
   if(tab==='xfer'){xferView(v);return}
+  if(tab==='make'){const xq=(S.xfer||[]).length;v.innerHTML=`<p class="help">เลือกว่าจะเอาของไปไหน</p><div class="note" style="margin:4px 0 8px">ของออกจาก CPN1</div><div class="mk">
+    <a href="#cut">${SV(IC.cut)}<b>ตัดตามงาน</b><small>เข้า Node หรือ ลูกค้า ตาม WO</small></a><a href="#inst">${SV(IC.field)}<b>ติดตั้งลูกค้า</b><small>ASSET@Customer</small></a>
+    <a href="#cable">${SV(IC.cut)}<b>ตัดสาย</b><small>REQ/RET ตามดรัม</small></a><a href="#xfer">${SV(IC.box)}<b>โอนคลัง</b><small>CPN1 → คลังอื่น${xq?' · ในคิว '+xq+' ใบ':''}</small></a></div>
+    <div class="note" style="margin:14px 0 8px">ของกลับ</div><div class="mk"><a href="#ret">${SV(IC.box)}<b>คืนของ</b><small>คืนคลังกลาง BKK</small></a></div>`;return}
   if(tab==='find'){findView(v);return}
   if(tab==='settings'){
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>`;
@@ -626,7 +635,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
       if(it){if(cur(it)!=='found'){act(it.sn,'found')}f++}else if(!tray.includes(c)&&!S.extras.some(y=>k(y.sn)===k(c))){tray.unshift(c);x++}}
     LS.set('tray',tray);LS.set('scans2_backup',L);localStorage.removeItem('scans2');toast(`นำเข้าแล้ว: พบ ${f} ตัว · ไม่อยู่ในรายการ ${x} ตัว`);render();return}
   if(b.dataset.t){const c=b.dataset.c;tray=tray.filter(x=>x!==c);LS.set('tray',tray);if(b.dataset.t==='add')act(c,'extra');render()}
-  if(b.dataset.x){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
+  if(b.dataset.x&&lists[b.dataset.x]){try{await navigator.clipboard.writeText(tsv(lists[b.dataset.x]||[]));toast('คัดลอกแล้ว วางใน Excel ได้เลย')}catch(_){toast('คัดลอกไม่ได้')}}});
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
   if(d.split!=null){splitOn[d.split]=t.checked;render();return}
   if(d.isn!=null){idest[d.isn]=t.value;render();return}});
@@ -680,7 +689,7 @@ function xferView(v){if(!xf)xf=LS.get('xfDraft',null)||{to:null,term:'',res:null
     <div style="margin-top:8px"><b>ใบนี้มี WO ไหม</b></div><div class="row"><button data-x="hw" data-k="1"${xf.hasWo===true?' class="pri"':''}>มี WO</button><button data-x="hw" data-k="0"${xf.hasWo===false?' class="pri"':''}>ไม่มี WO</button></div>
     ${xf.hasWo===true?`<div class="row"><label class="grow">เลข WO <input id="xfw" placeholder="เช่น WO2612-123456" value="${esc(xf.wo||'')}" style="width:100%"></label></div><div class="note">จะเปิดใบโอนในหน้า WO นี้</div>`:xf.hasWo===false?'<div class="note">จะสร้างใบโอนจาก Stock Transfer โดยตรง (ไม่ผูก WO)</div>':'<div class="note" style="color:var(--bad)">เลือกก่อนว่ามี WO หรือไม่มี</div>'}</div>
   <div class="card"><b>2. เลือกของ</b><div class="row">${XSH.map(([k,l])=>`<button data-x="sheet" data-k="${k}"${k===sh?' class="pri"':''}>${l}${(xf.cart[k]||[]).length?' ('+xf.cart[k].length+')':''}</button>`).join('')}</div>
-    ${sh!=='ZASS'&&!(S.mats||[]).length?'<div class="note" style="color:var(--bad)">ยังไม่มีรายการวัสดุ ไปที่ ตรวจนับ > นำเข้าเดือนใหม่ เลือกไฟล์ แล้วกด "อัปเดตเฉพาะรายการวัสดุ"</div>':''}
+    ${sh!=='ZASS'&&!(S.mats||[]).length?'<div class="note" style="color:var(--bad)">ยังไม่มีรายการวัสดุ ไปที่ ตั้งค่า > นำเข้าเดือนใหม่ เลือกไฟล์ แล้วกด "อัปเดตเฉพาะรายการวัสดุ"</div>':''}
     <div class="row"><input class="grow" id="xfq" placeholder="ค้นชื่อคร่าวๆ รหัส${sh==='ZASS'?' หรือ Serial':sh==='ZOFC'?' หรือเลขดรัม':''}" value="${esc(xf.q)}"></div>
     ${q?hits.length?hits.map(x=>`<div class="row" style="margin:4px 0;border-top:1px solid var(--line);padding-top:6px"><span class="grow">${esc(x.name)}<span class="note" style="display:block">${xfDesc(x)} · คงเหลือ ${x.avail} ${esc(x.unit)}</span></span><button data-x="add" data-k="${esc(x.k)}">เลือก</button></div>`).join(''):'<div class="note">ไม่เจอของที่ตรงกับคำค้น (หรือถูกเลือก/จองไว้หมดแล้ว)</div>':'<div class="note">พิมพ์คำค้นเพื่อหาของ</div>'}</div>
   <div class="card"><b>3. รายการที่จะโอน (${esc(sh)})</b>${cart.length?cart.map((c,n)=>{const x=pool.find(y=>y.k===c.k)||{avail:0};return`<div class="row" style="margin:4px 0;border-top:1px solid var(--line);padding-top:6px"><span class="grow">${esc(c.name)}<span class="note" style="display:block">${xfDesc(c)}</span></span>
