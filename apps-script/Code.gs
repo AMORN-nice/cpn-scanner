@@ -820,7 +820,7 @@ function cutRun_(only) {
         W = { customer: cell_(h, 'Customer').text, so: cell_(h, 'Service Order').text };
       }
       let kind = '';
-      if (NODE.test(dest)) kind = 'node'; else if (/VPN/i.test(dest)) kind = 'customer';
+      if (NODE.test(dest)) kind = 'node'; else if (/VPN|ASSET@CUSTOMER/i.test(dest)) kind = 'customer'; /* ASSET@Customer = project jobs (e.g. WOPI...) picked in the app */
       else if (isWo && /^Node\b/i.test(W.customer)) kind = 'node'; else if (isWo && /^SO/i.test(W.so)) kind = 'customer';
       if (!kind) throw new Error('บอกไม่ได้ว่าปลายทางเป็น Node หรือลูกค้า (ปลายทาง "' + (dest || '-') + '") ไม่เดา ใส่ปลายทางในแอปก่อน');
       if (!isWo && kind !== 'node') throw new Error('ไม่มี WO และปลายทางไม่ใช่ Node');

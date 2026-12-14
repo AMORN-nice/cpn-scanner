@@ -66,7 +66,7 @@ button,.pri{border-radius:22px}button svg{width:20px;height:20px;vertical-align:
 <main class="wrap">
 <nav class="tabs" id="tabs"></nav><nav class="subtabs" id="subtabs"></nav>
 <section class="tally" id="tally"></section>
-<div id="crmlog"></div>
+<div id="crmlog"></div><datalist id="dlcust"><option value="ASSET@Customer">ลูกค้า / งานโปรเจค</option></datalist>
 <div id="view"></div>
 </main>
 <div class="toast" id="toast"></div>
@@ -222,7 +222,7 @@ function gform(a){const raw=a.map(i=>i.sn).join('\n'),sns=esc(raw);let wo=same(a
   /* items of one group going to different places: pick a destination per serial, then "สรุป" moves them into their own groups */
   const on=!!splitOn[raw],opt=sn=>{const v=idest[sn]||'';return`<option value="">— เลือกปลายทาง —</option>${SITES.map(z=>`<option${v===z?' selected':''}>${esc(z)}</option>`).join('')}<option value="VPN"${/^VPN/i.test(v)?' selected':''}>VPN (ลูกค้า)</option>`};
   const split=`<label style="flex:1 1 100%;margin:6px 0;display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-split="${sns}"${on?' checked':''} style="min-height:0;width:20px;height:20px;margin:0;padding:0;flex:none"> แยกติดตั้งปลายทาง</label>`+(on?`<div style="flex:1 1 100%">${a.map(i=>`<div class="row" style="margin:3px 0"><select data-isn="${esc(i.sn)}">${opt(i.sn)}</select>${/^VPN/i.test(idest[i.sn]||'')?`<input data-ivpn="${esc(i.sn)}" value="${esc(idest[i.sn]==='VPN'?'':idest[i.sn])}" placeholder="เลข VPN เช่น VPN18630">`:''}<code>${esc(i.sn)}</code><span class="note">${esc(i.name)}</span></div>`).join('')}<button class="pri" data-a="split" data-sns="${sns}">สรุป (จัดของตามปลายทาง)</button></div>`:'');
-  return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2 1 220px">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`+split}
+  return `<div class="row" style="flex:1 1 100%;margin:4px 0"><label class="grow">WO ที่จะตัดเข้า <input data-gwo="${sns}" value="${esc(wo)}" placeholder="เลข WO" style="width:100%${setWo?'':';color:var(--mut)'}"></label><label class="grow" style="flex:2 1 220px">ปลายทาง <input data-gdest="${sns}" value="${esc(ds)}" placeholder="Node / ที่อยู่ปลายทาง" list="dlcust" style="width:100%${setDs?'':';color:var(--mut)'}"></label></div>`+split}
 /* menu: groups on top, the group's pages under it */
 const SV=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="m9 13 2 2 4-4"/>',find:'<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',cut:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>',
@@ -509,7 +509,7 @@ function fSameHtml(f){const l=fSame(f);if(l.length<(f.isStrf?1:2))return f.strf&
   <div>${l.map(x=>`<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)">${can?`<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none" data-fs="${esc(f.sn)}" data-x="${esc(x.sn)}"${sel.includes(k(x.sn))?' checked':''}${x.ok?'':' disabled'}>`:''}<span class="grow"><code>${esc(x.sn)}</code>${k(x.sn)===k(f.sn)?' <b>(ตัวที่ค้น)</b>':''}${x.it&&x.it.name?`<span class="note" style="display:block">${esc(x.it.name)}</span>`:''}</span><span style="flex:none">${x.cut?'<span class="pill p-cut">ตัดแล้ว</span>':x.it?`<span class="pill p-${esc(cur(x.it))}">${{found:'พบ',missing:'ไม่พบ',none:'ยังไม่ตรวจ'}[cur(x.it)]||esc(cur(x.it))}</span>`:'<span class="note">ไม่อยู่ในรอบตรวจนับ</span>'}</span></label>`).join('')}</div></details>`}
 /* node shorthand (AMORN 2026-12-12): "tse" = CPN-TSE, "cpn" / "cpn-cpn" = CPN-CPN ชุมพร always */
 function nd(v){v=String(v||'').trim();if(/^(cpn|cpn-cpn)$/i.test(v))return'CPN-CPN ชุมพร';if(/^[a-z]{2,4}$/i.test(v)&&!/^vpn$/i.test(v))return'CPN-'+v.toUpperCase();if(/^[a-z]{3}-[a-z0-9]{2,4}$/i.test(v))return v.toUpperCase();return v}
-function cutKind(d){d=nd(d);return NODE_RE.test(d)?'node':/VPN/i.test(d)?'customer':''}
+function cutKind(d){d=nd(d);return NODE_RE.test(d)?'node':/VPN|ASSET@CUSTOMER/i.test(d)?'customer':''}
 function findAct(f){const wh=(f.now&&f.now.wh)||'';
   if(f.isStrf&&!f.cut)return fSel(f).length?`<div class="row"><button class="cutb" data-fa="cut" data-sn="${esc(f.sn)}">${SV(IC.cut)}ตัดเข้างาน / Node (${fSel(f).length} ชิ้น)</button></div>`:'<div class="note">ติ๊กเลือกของในรายการก่อน แล้วจะมีปุ่มตัดของขึ้นมา (ระบบตัดเฉพาะตัวที่ยังอยู่ CPN1)</div>';
   if(f.isStrf||/^CPN1/.test(wh)){
@@ -629,7 +629,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if(b.dataset.o==='crmtest'){const o=$('#crmt');o.innerHTML='<div class="note">กำลังทดสอบ…</div>';api({action:'crm_test'}).then(j=>{o.innerHTML=`<div class="card"><b>เชื่อม CRM ได้</b><div>ล็อกอินเป็น: ${esc(j.me)}</div><div class="note">ใบล่าสุดใน CRM: ${esc((j.latest||[]).join(' · '))}</div></div>`}).catch(err=>{o.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`});return}
   if(b.dataset.o==='rxup'){crmRun({action:'crm_rx'},'ดึงใบที่โอนเข้า CPN1');return}
   if(b.dataset.o==='sync'){crmRun({action:'crm_sync'},'เช็คสถานะใบ STRF');return}
-  if(b.dataset.o==='cutnow'){crmRun({action:'crm_cut',sns:b.dataset.sns.split('\n')},'ตัดของใน CRM');return}
+  if(b.dataset.o==='cutnow'){/* save what is typed in the group now (WO / ปลายทาง) before running */const g=b.closest('.grp'),wi=g&&g.querySelector('[data-gwo]'),di=g&&g.querySelector('[data-gdest]');if(wi&&di){const wo=wi.value.trim(),ds=nd(di.value),sns=b.dataset.sns.split('\n');actMany(sns.flatMap(sn=>[[sn,'cutwo',wo],[sn,'dest',ds===autoDest(S.items.find(i=>i.sn===sn))?'':ds],[sn,'cutreq',JSON.stringify({wo,dest:ds})]]));delete drafts['cutwo|'+b.dataset.sns];delete drafts['dest|'+b.dataset.sns]}crmRun({action:'crm_cut',sns:b.dataset.sns.split('\n')},'ตัดของใน CRM');return}
   if(b.dataset.o==='enr'||b.dataset.o==='enrall'){crmEnrich(b.dataset.o==='enrall');return}
   if(b.dataset.o==='imp'){const L=LS.get('scans2',[]);let f=0,x=0;for(const o of L){const c=String(o&&o.c!=null?o.c:o).trim();if(!c)continue;const it=find(c);
       if(it){if(cur(it)!=='found'){act(it.sn,'found')}f++}else if(!tray.includes(c)&&!S.extras.some(y=>k(y.sn)===k(c))){tray.unshift(c);x++}}
