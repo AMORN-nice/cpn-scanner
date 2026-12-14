@@ -100,6 +100,7 @@ async function load(){if(!cfg.url)return;try{const r=await fetch(cfg.url+'?actio
 /* the log sheet may drop leading zeros of a serial (0238… -> 238…): fold those status rows back onto the item's real serial */
 function zfix(){for(const i of S.items){const f=k(i.sn),z=f.replace(/^0+/,'');if(z===f||!S.status[z])continue;const a=S.status[f],b=S.status[z];S.status[f]=a&&(a.time||'')>(b.time||'')?{...b,...a}:{...(a||{}),...b};delete S.status[z]}}
 function apply(e){if(e.action==='cab'){S.cab=(S.cab||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.cab.push(JSON.parse(e.note))}catch(_){}}return}
+  if(e.action==='xfer'){S.xfer=(S.xfer||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.xfer.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='inst'){S.inst=(S.inst||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.inst.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='ret'){S.ret=(S.ret||[]).filter(x=>x.id!==e.sn);if(e.note){try{S.ret.push(JSON.parse(e.note))}catch(_){}}return}
   if(e.action==='extra'){if(!S.extras.some(x=>k(x.sn)===k(e.sn)))S.extras.push({sn:e.sn,time:e.time,by:e.by});return}
@@ -228,7 +229,7 @@ const IC={count:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V
 field:'<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V9M17 13V9"/><path d="M14.8 6.2a3.5 3.5 0 0 1 4.4 0M4.8 6.2a3.5 3.5 0 0 1 4.4 0"/><path d="M7 16.5h.01M10.5 16.5h.01M14 16.5h3"/>',box:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',set:'<path d="M19.0 10.4 L21.5 10.8 L21.5 13.2 L19.0 13.6 L18.1 15.9 L19.6 17.9 L17.9 19.6 L15.9 18.1 L13.6 19.0 L13.2 21.5 L10.8 21.5 L10.4 19.0 L8.1 18.1 L6.1 19.6 L4.4 17.9 L5.9 15.9 L5.0 13.6 L2.5 13.2 L2.5 10.8 L5.0 10.4 L5.9 8.1 L4.4 6.1 L6.1 4.4 L8.1 5.9 L10.4 5.0 L10.8 2.5 L13.2 2.5 L13.6 5.0 L15.9 5.9 L17.9 4.4 L19.6 6.1 L18.1 8.1 Z"/><circle cx="12" cy="12" r="3"/>',
 cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',no:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',q:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5M12 17h0"/>'};
 const MENUIC=['count','find','cut','field','box','set'],CAMON=SV(IC.cam)+'เปิดกล้องสแกน',CAMOFF=SV(IC.cam)+'ปิดกล้อง';
-const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รอกด Approve',[['rx','รับของเข้า'],['aprv','อนุมัติใบงาน']],'Approve'],['ตั้งค่า',[['settings','ตั้งค่า']]]];
+const MENU=[['ตรวจนับ',[['count','ตรวจนับ'],['lost','หาไม่เจอ'],['extra','ของเกิน'],['import','นำเข้าเดือนใหม่']]],['ค้นหา',[['find','ค้นหา SN']]],['ตัดของ',[['cut','ตัดตามงาน'],['apv','รอ Approve'],['cable','ตัดสาย'],['xfer','โอน']]],['หน้างาน',[['inst','ติดตั้งลูกค้า'],['ret','คืนของ']]],['รอกด Approve',[['rx','รับของเข้า'],['aprv','อนุมัติใบงาน']],'Approve'],['ตั้งค่า',[['settings','ตั้งค่า']]]];
 function nav(tab){const g=MENU.find(x=>x[1].some(y=>y[0]===tab))||MENU[0];
   $('#tabs').innerHTML=MENU.map((x,i)=>`<a href="#${x[1][0][0]}"${x===g?' class="cur"':''}>${SV(IC[MENUIC[i]])}${esc(x[2]||x[0])}</a>`).join('');
   $('#subtabs').innerHTML=g[1].length>1?g[1].map(y=>`<a href="#${y[0]}"${y[0]===tab?' class="cur"':''}>${esc(y[1])}</a>`).join(''):'';
@@ -295,6 +296,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
   if(tab==='ret'){retView(v);return}
   if(tab==='inst'){instView(v);return}
   if(tab==='cable'){cabView(v);return}
+  if(tab==='xfer'){xferView(v);return}
   if(tab==='find'){findView(v);return}
   if(tab==='settings'){
     v.innerHTML=`<form id="cf"><p class="help">ตั้งค่าครั้งเดียวต่อเครื่อง</p><div class="row"><input class="grow" id="cu" placeholder="ลิงก์ Web app ของ Apps Script" value="${esc(cfg.url||'')}"></div><div class="row"><input id="cp" placeholder="PIN" value="${esc(cfg.pin||'')}"><input class="grow" id="cn" placeholder="ชื่อของคุณ (บันทึกว่าใครสแกน)" value="${esc(cfg.name||'')}"><button class="pri">บันทึก</button></div></form>`;
@@ -564,7 +566,7 @@ function findView(v){if(!$('#findf')){v.innerHTML=`<p class="help">ค้นว�
     $('#findf').onsubmit=e=>{e.preventDefault();const c=$('#fman').value.trim();$('#fman').value='';if(c){last='';findSn(c)}}}
   findDraw()}
 
-let xItems=null,xFile='';
+let xItems=null,xFile='',xMats=[];
 async function readR(e){const f=e.target.files[0];if(!f)return;const P=$('#rp');P.innerHTML='<div class="note">กำลังอ่านไฟล์…</div>';
   try{if(!window.XLSX)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)});
   const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets['ทั้งหมด'];if(!ws){P.innerHTML='<div class="note">ไม่เจอชีต "ทั้งหมด" ในไฟล์นี้</div>';return}
@@ -580,13 +582,16 @@ async function readX(e){const f=e.target.files[0];if(!f)return;xFile=f.name;$('#
   const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const ws=wb.Sheets['ZASS'];if(!ws){$('#xp').innerHTML='<div class="note">ไม่เจอชีต ZASS ในไฟล์นี้</div>';return}
   const wh=$('#xwh').value.trim();const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
   xItems=rows.filter(r=>String(r[1]).trim()===wh&&String(r[6]).trim()).map(r=>({no:String(r[0]),wh,sap:String(r[2]),crm:String(r[3]),name:String(r[4]),unit:String(r[5]),sn:String(r[6]).trim(),asset:String(r[7])}));
+  xMats=[];for(const [sh,map] of [['ZSPA',r=>({code:r[2],crm:r[3],name:r[4],unit:r[5],project:r[6],qty:r[8]||r[7]})],['ZOFC',r=>({code:r[2],name:r[3],unit:r[4],project:r[5],batch:r[6],drum:r[7],ml:r[8],qty:r[10]||r[9]})]]){const w=wb.Sheets[sh];if(!w)continue;
+    for(const r of XLSX.utils.sheet_to_json(w,{header:1,raw:false,defval:''}))if(String(r[1]).trim()===wh&&String(r[0]).trim()){const o=map(r);for(const k in o)o[k]=String(o[k]).trim();o.qty=o.qty.replace(/,/g,'');xMats.push({sheet:sh,no:String(r[0]).trim(),...o})}}
   const m=f.name.match(/(\d{1,2})-(\d{1,2})-(\d{2})/);if(!$('#xr').value&&m)$('#xr').value='25'+m[3]+'-'+m[2].padStart(2,'0');
   let pd='';if(m){let y=+m[3];y+=y>50?2500:2000;y-=543;pd=y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0')}
-  $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><label>วันที่ดึงข้อมูล (ค.ศ.) <input type="date" id="xpd" value="${pd}"></label></div><div class="note">ของที่มีใบโอนออกจาก CPN1 หลังวันนี้ ระบบจะนับว่าตัดแล้วตอนเช็คผล CRM</div><div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button></div></div>`;
+  $('#xp').innerHTML=`<div class="card">เจอ ${xItems.length} รายการของ ${esc(wh)} ในไฟล์ ${esc(f.name)}<div class="row"><label>วันที่ดึงข้อมูล (ค.ศ.) <input type="date" id="xpd" value="${pd}"></label></div><div class="note">ของที่มีใบโอนออกจาก CPN1 หลังวันนี้ ระบบจะนับว่าตัดแล้วตอนเช็คผล CRM</div><div class="row"><button class="pri" id="xgo">นำเข้าเป็นรอบใหม่</button>${xMats.length?`<button id="xmat">อัปเดตเฉพาะรายการวัสดุ (${xMats.length})</button>`:''}</div><div class="note">รายการวัสดุสำหรับโอน: ZSPA ${xMats.filter(x=>x.sheet==='ZSPA').length} · ZOFC ${xMats.filter(x=>x.sheet==='ZOFC').length} รายการ · ปุ่ม "อัปเดตเฉพาะรายการวัสดุ" ใช้กับรอบปัจจุบัน ไม่แตะผลตรวจนับ</div></div>`;
   $('#xgo').onclick=async()=>{const r=$('#xr').value.trim();if(!r){toast('ใส่ชื่อรอบก่อน');return}$('#xgo').disabled=true;$('#xgo').textContent='กำลังนำเข้า…';
-    try{const j=await api({action:'import',round:r,file:xFile,pulled:$('#xpd').value,items:xItems});
+    try{const j=await api({action:'import',round:r,file:xFile,pulled:$('#xpd').value,items:xItems});if(xMats.length)await api({action:'mats',round:j.round,mats:xMats});
       $('#xp').innerHTML=`<div class="card"><b>นำเข้ารอบ ${esc(j.round)} แล้ว ${j.count} รายการ</b><div class="note">ยกผล CRM จากเดือนก่อนมา ${j.carried} ตัว · ต้องเช็ค CRM ใหม่ ${j.count-j.carried} ตัว</div><div class="note">${j.pulled?`วันที่ดึงข้อมูล ${esc(j.pulled)}: กด "เช็คใหม่ทุกตัว" ด้านบน 1 ครั้ง ระบบจะหาของที่ถูกโอนออกหลังวันนั้นแล้วนับเป็นตัดแล้ว`:'ไม่มีวันที่ดึงข้อมูล: กด "เช็คเฉพาะที่ยังไม่เคยเช็ค" ด้านบน'}</div>${j.added.length?`<p>เพิ่มจากรอบก่อน ${j.added.length}: <code>${esc(j.added.join(', '))}</code></p>`:''}${j.removed.length?`<p>หายไปจากรอบก่อน ${j.removed.length}: <code>${esc(j.removed.join(', '))}</code></p>`:''}</div>`;load()}
-    catch(err){toast('นำเข้าไม่สำเร็จ: '+err);$('#xgo').disabled=false;$('#xgo').textContent='นำเข้าเป็นรอบใหม่'}}}
+    catch(err){toast('นำเข้าไม่สำเร็จ: '+err);$('#xgo').disabled=false;$('#xgo').textContent='นำเข้าเป็นรอบใหม่'}};
+  const xm=$('#xmat');if(xm)xm.onclick=async()=>{xm.disabled=true;xm.textContent='กำลังอัปเดต…';try{const j=await api({action:'mats',mats:xMats});toast('อัปเดตรายการวัสดุรอบ '+j.round+' แล้ว '+j.count+' รายการ');loaded=false;load()}catch(err){toast('อัปเดตไม่สำเร็จ: '+err)}xm.disabled=false;xm.textContent='อัปเดตเฉพาะรายการวัสดุ ('+xMats.length+')'}}
 
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
   const a=b.dataset.a,sn=b.dataset.sn;
@@ -653,6 +658,46 @@ function cabUses(b,edit){const l=[...(b.uses||[])].sort((x,y)=>y.hi-x.hi);if(!l.
 function cabSteps(steps){if(!steps||!steps.length)return'';let n=0;
   return`<h3 style="margin:14px 0 4px;font-size:16px">ใบที่ต้องทำใน CRM (เรียงตามลำดับ)</h3><table><thead><tr><th>#</th><th>ใบ</th><th>WO</th><th>ML</th><th>สถานะ</th></tr></thead><tbody>${steps.map(x=>x.pieces.map((q,i)=>{n++;const st=x.st||'',ok=st==='Approved',pill=ok?'p-found':x.err?'p-missing':st?'p-cut':'p-none';
     return`<tr><td>${n}</td><td><b>${x.kind}</b> ${x.wave===1?(x.kind==='REQ'&&steps.length>1?'ทั้งท่อน':'เบิก'):x.kind==='RET'?'คืนท่อน'+(q.to?' → '+esc(q.to.replace(/^WO\d+-/,'')):' เข้าคลัง'):'เบิกท่อน'}${x.mcid?`<br><a href="${CRMHOME}/materialsControls/default/details?id=${encodeURIComponent(x.mcid)}" target="_blank" rel="noopener">${esc(x.mc||'')}</a>`:''}</td><td>${esc(x.wo.replace(/^WO\d+-/,''))}</td><td>${q.hi}-${q.lo}</td><td><span class="pill ${pill}">${esc(ok?'อนุมัติแล้ว':st?st:'ยังไม่ทำ')}</span>${i===0&&x.wait?`<div class="note">${esc(x.wait)}</div>`:''}${i===0&&x.err?`<div class="note" style="color:var(--bad)">${esc(x.err)}</div>`:''}</td></tr>`}).join('')).join('')}</tbody></table>`}
+/* ---------- โอนระหว่างคลัง (AMORN 2026-12-14): from CPN1 to a warehouse the user looks up in CRM; one transfer = one Excel sheet
+   (ZASS serial items / ZSPA materials / ZOFC cable). Saved as a queue in the sheet; the CRM steps are not taught yet ---------- */
+/* var + function: the page can render this tab before this part of the script has run */
+var XSH=[['ZASS','ZASS ของมี Serial'],['ZSPA','ZSPA วัสดุ'],['ZOFC','ZOFC สายเคเบิล']],xf=null;
+function xfSave(){LS.set('xfDraft',{...xf,res:null})}
+function xfPool(sh){const used={};for(const t of S.xfer||[])if(t.sheet===sh)for(const l of t.lines||[])used[l.k]=(used[l.k]||0)+(+l.qty||0);
+  if(sh==='ZASS')return S.items.filter(i=>!st(i).cut).map(i=>({k:i.sn,code:i.sap||'',name:i.name||'',unit:i.unit||'EA',sn:i.sn,avail:used[i.sn]?0:1}));
+  return(S.mats||[]).filter(m=>m.sheet===sh).map(m=>{const k=sh+'#'+m.no;return{k,code:m.code,name:m.name,unit:m.unit,batch:m.batch,drum:m.drum,ml:m.ml,avail:Math.max(0,(+m.qty||0)-(used[k]||0))}})}
+function xfDesc(x){return[x.code,x.sn&&'SN '+x.sn,x.drum&&'Drum '+x.drum,x.ml&&'ML '+x.ml,x.batch&&'Batch '+x.batch].filter(Boolean).map(esc).join(' · ')}
+function xferView(v){if(!xf)xf=LS.get('xfDraft',null)||{to:null,term:'',res:null,sheet:'ZSPA',q:'',cart:{ZASS:[],ZSPA:[],ZOFC:[]}};if(!XSH)XSH=[['ZASS','ZASS ของมี Serial'],['ZSPA','ZSPA วัสดุ'],['ZOFC','ZOFC สายเคเบิล']];if(!xferView.lock&&v.contains(document.activeElement)&&document.activeElement.matches('#xfq,#xft,[data-xq]'))return;xferView.lock=0;
+  const sh=xf.sheet,pool=xfPool(sh),cart=xf.cart[sh]||[],q=xf.q.trim().toLowerCase();
+  const hits=q?pool.filter(x=>x.avail>0&&!cart.some(c=>c.k===x.k)&&[x.name,x.code,x.sn,x.drum,x.batch,x.ml].join(' ').toLowerCase().includes(q)).slice(0,40):[];
+  const saved=(S.xfer||[]).slice().sort((a,b)=>String(b.time).localeCompare(String(a.time)));
+  v.innerHTML=`<p class="help">โอนของจาก CPN1-คลังชุมพร ไปคลังอื่น ของต่างชีตอยู่ใบเดียวกันไม่ได้ จึงแยกเลือกทีละชีต</p>
+  <div class="card"><b>1. คลังปลายทาง</b>${xf.to?`<div class="row"><span class="grow"><b>${esc(xf.to.name)}</b></span><button data-x="tox">เปลี่ยน</button></div>`:`
+    <div class="row"><input class="grow" id="xft" placeholder="พิมพ์ชื่อคลัง เช่น cpn, rng" value="${esc(xf.term)}"><button class="pri" data-x="tofind">ค้นใน CRM</button></div>
+    ${xf.res?xf.res.length?xf.res.map((w,n)=>`<div class="row" style="margin:4px 0"><button data-x="topick" data-n="${n}" style="text-align:left;flex:1 1 100%">${esc(w.name)}</button></div>`).join(''):'<div class="note">ไม่เจอคลังที่ตรงกับคำนี้</div>':''}`}</div>
+  <div class="card"><b>2. เลือกของ</b><div class="row">${XSH.map(([k,l])=>`<button data-x="sheet" data-k="${k}"${k===sh?' class="pri"':''}>${l}${(xf.cart[k]||[]).length?' ('+xf.cart[k].length+')':''}</button>`).join('')}</div>
+    ${sh!=='ZASS'&&!(S.mats||[]).length?'<div class="note" style="color:var(--bad)">ยังไม่มีรายการวัสดุ ไปที่ ตรวจนับ > นำเข้าเดือนใหม่ เลือกไฟล์ แล้วกด "อัปเดตเฉพาะรายการวัสดุ"</div>':''}
+    <div class="row"><input class="grow" id="xfq" placeholder="ค้นชื่อคร่าวๆ รหัส${sh==='ZASS'?' หรือ Serial':sh==='ZOFC'?' หรือเลขดรัม':''}" value="${esc(xf.q)}"></div>
+    ${q?hits.length?hits.map(x=>`<div class="row" style="margin:4px 0;border-top:1px solid var(--line);padding-top:6px"><span class="grow">${esc(x.name)}<span class="note" style="display:block">${xfDesc(x)} · คงเหลือ ${x.avail} ${esc(x.unit)}</span></span><button data-x="add" data-k="${esc(x.k)}">เลือก</button></div>`).join(''):'<div class="note">ไม่เจอของที่ตรงกับคำค้น (หรือถูกเลือก/จองไว้หมดแล้ว)</div>':'<div class="note">พิมพ์คำค้นเพื่อหาของ</div>'}</div>
+  <div class="card"><b>3. รายการที่จะโอน (${esc(sh)})</b>${cart.length?cart.map((c,n)=>{const x=pool.find(y=>y.k===c.k)||{avail:0};return`<div class="row" style="margin:4px 0;border-top:1px solid var(--line);padding-top:6px"><span class="grow">${esc(c.name)}<span class="note" style="display:block">${xfDesc(c)}</span></span>
+      ${sh==='ZASS'?'<span>1 '+esc(c.unit)+'</span>':`<label>จำนวน <input data-xq="${n}" type="number" inputmode="decimal" min="0" max="${x.avail}" value="${esc(c.qty)}" style="width:90px"> ${esc(c.unit)}</label><span class="note">มี ${x.avail}</span>`}<button data-x="del" data-n="${n}" aria-label="เอาออก">✕</button></div>`}).join('')+
+    `<div class="row"><button class="cutb" data-x="save">บันทึกใบโอน (${cart.length} รายการ)</button></div>`:'<div class="note">ยังไม่ได้เลือกของ</div>'}</div>
+  <h3>ใบโอนที่บันทึกไว้ (${saved.length})</h3>${saved.length?saved.map(t=>`<div class="grp"><b>${esc(t.sheet)} → ${esc(t.to&&t.to.name||'')}</b><span class="pill p-cut">รอทำใน CRM</span><span>${(t.lines||[]).length} รายการ · บันทึกโดย ${esc(t.by||'-')} · ${esc(String(t.time||'').slice(0,10))}</span>
+      <small style="flex:1 1 100%">${(t.lines||[]).map(l=>esc(l.name)+' × '+esc(l.qty)+' '+esc(l.unit)+(l.sn?' (SN '+esc(l.sn)+')':l.drum?' (Drum '+esc(l.drum)+')':'')).join('<br>')}</small><button data-x="cancel" data-id="${esc(t.id)}">ยกเลิกใบนี้</button></div>`).join(''):'<div class="empty">ยังไม่มี</div>'}
+  <p class="note">ขั้นตอนทำใบโอนใน CRM ยังไม่ได้สอน ตอนนี้แอปเก็บใบไว้เป็นคิวก่อน</p>`;
+  const qi=$('#xfq');qi.oninput=e=>{xf.q=e.target.value;xfSave();clearTimeout(xferView.h);xferView.h=setTimeout(()=>{const p=qi.selectionStart;xferView.lock=1;render();const n=$('#xfq');if(n){n.focus();n.setSelectionRange(p,p)}},300)};
+  const ti=$('#xft');if(ti){ti.oninput=e=>{xf.term=e.target.value;xfSave()};ti.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();v.querySelector('[data-x="tofind"]').click()}}}
+  v.querySelectorAll('[data-xq]').forEach(el=>el.onchange=e=>{const c=xf.cart[sh][+el.dataset.xq];if(c){c.qty=e.target.value;xfSave()}});
+  v.onclick=async e=>{const b=e.target.closest('[data-x]');if(!b)return;const a=b.dataset.x;
+    if(a==='sheet'){xf.sheet=b.dataset.k;xf.q='';xfSave();render();return}
+    if(a==='tox'){xf.to=null;xf.res=null;xfSave();render();return}
+    if(a==='topick'){xf.to=xf.res[+b.dataset.n];xf.res=null;xfSave();render();return}
+    if(a==='tofind'){const t=($('#xft').value||'').trim();if(t.length<2){toast('พิมพ์ชื่อคลังอย่างน้อย 2 ตัว');return}b.disabled=true;b.textContent='กำลังค้น…';try{const j=await api({action:'crm_wh_find',term:t});xf.res=j.list||[]}catch(err){toast('ค้นคลังไม่ได้: '+err)}render();return}
+    if(a==='add'){const x=pool.find(y=>y.k===b.dataset.k);if(!x)return;(xf.cart[sh]=xf.cart[sh]||[]).push({k:x.k,code:x.code,name:x.name,unit:x.unit,sn:x.sn||'',batch:x.batch||'',drum:x.drum||'',ml:x.ml||'',qty:sh==='ZASS'?1:x.avail});xfSave();render();return}
+    if(a==='del'){xf.cart[sh].splice(+b.dataset.n,1);xfSave();render();return}
+    if(a==='cancel'){if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='กดอีกครั้งเพื่อยกเลิก';return}act(b.dataset.id,'xfer','');toast('ยกเลิกใบโอนแล้ว');return}
+    if(a==='save'){if(!xf.to){toast('เลือกคลังปลายทางก่อน');return}const lines=[];for(const c of xf.cart[sh]){const x=pool.find(y=>y.k===c.k),n=+c.qty;if(!x||!(n>0)||n>x.avail){toast('จำนวนของ '+c.name+' ต้องมากกว่า 0 และไม่เกิน '+(x?x.avail:0));return}lines.push({...c,qty:n})}
+      const t={id:'X'+Date.now().toString(36).toUpperCase(),sheet:sh,from:'CPN1-คลังชุมพร',to:xf.to,lines,by:cfg.name||'',time:new Date().toISOString()};act(t.id,'xfer',JSON.stringify(t));xf.cart[sh]=[];xfSave();toast('บันทึกใบโอนแล้ว');render();return}}}
 function cabView(v){
   if(!Array.isArray(S.cab)){v.innerHTML='<div class="empty">ชีตยังไม่รองรับ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>';return}
   const jobs=S.cab.filter(b=>!b.done).sort((a,b)=>String(b.time).localeCompare(String(a.time)));

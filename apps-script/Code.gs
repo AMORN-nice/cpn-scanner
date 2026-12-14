@@ -9,6 +9,8 @@ const PIN = 'CHANGE-ME';
 const SH_ROUNDS = 'รอบนับ';
 const SH_ITEMS = 'รายการ';
 const SH_LOG = 'บันทึก';
+const SH_MATS = 'วัสดุ';  /* non-serial stock of CPN1 from the monthly Excel (sheets ZSPA, ZOFC), for โอน (AMORN 2026-12-14) */
+const MAT_COLS = ['round', 'sheet', 'no', 'code', 'crm', 'name', 'unit', 'project', 'batch', 'drum', 'ml', 'qty'];
 const ROUND_COLS = ['round', 'file', 'imported_at', 'count', 'pulled'];
 const ITEM_COLS = ['round', 'no', 'wh', 'sap', 'crm', 'name', 'unit', 'sn', 'asset',
   'crm_wh', 'strf', 'strf_date', 'from', 'wo', 'so', 'desc', 'res', 'why', 'enriched_at'];
@@ -63,6 +65,7 @@ function doPost(e) {
   if (/^crm_|^ret_/.test(b.action || '')) {
     try {
       if (b.action === 'crm_test') return out_(crmTest_());
+      if (b.action === 'crm_wh_find') return out_(whFind_(String(b.term || '').trim()));
       if (b.action === 'crm_apv_login') { apvAcc_(b); return out_({ ok: true, who: APV_WHO_[b.who] }); }
       if (b.action === 'crm_apv_pull') return out_(apvPull_(apvAcc_(b)));
       if (b.action === 'crm_apv_do') return out_(apvDo_(apvAcc_(b), String(b.k || ''), b.act === 'refuse' ? 'refuse' : 'approve'));
@@ -88,6 +91,7 @@ function doPost(e) {
   try {
     if (b.action === 'log') return out_(log_(b.entries || []));
     if (b.action === 'import') return out_(import_(b));
+    if (b.action === 'mats') return out_(mats_(b));
     if (b.action === 'enrich') return out_(enrich_(b.items || []));
     return out_({ error: 'unknown action' });
   } catch (err) {
@@ -99,7 +103,7 @@ function doPost(e) {
 function state_() {
   const round = currentRound_();
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
-  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {}, apq = {};
+  const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {}, apq = {}, xfer = {};
   let rxAt = '', rxTop = '';
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
@@ -108,6 +112,8 @@ function state_() {
     /* returns to a central warehouse (คืนของ): sn = return id, note = JSON of the return, empty note = cancelled */
     if (l.action === 'ret') { if (l.note) { try { ret[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete ret[l.sn]; return; }
     /* installs at a customer (ติดตั้งลูกค้า): sn = job id, note = JSON, empty note = cancelled */
+    /* โอนระหว่างคลัง: sn = transfer id, note = JSON, empty note = cancelled */
+    if (l.action === 'xfer') { if (l.note) { try { xfer[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete xfer[l.sn]; return; }
     if (l.action === 'inst') { if (l.note) { try { inst[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete inst[l.sn]; return; }
     /* cable cutting jobs (ตัดสาย): sn = job id, note = JSON, empty note = cancelled */
     if (l.action === 'cab') { if (l.note) { try { cab[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete cab[l.sn]; return; }
@@ -131,7 +137,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), cab: Object.values(cab), apq: Object.values(apq), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), xfer: Object.values(xfer), mats: rows_(SH_MATS, MAT_COLS).filter(r => r.round === round).map(r => { delete r._row; delete r.round; return r; }), cab: Object.values(cab), apq: Object.values(apq), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -144,6 +150,17 @@ function log_(entries) {
 }
 
 /** New monthly round. Copies STRF/WO results from the latest earlier row of the same serial. */
+/* replace the material list (ZSPA / ZOFC rows of CPN1) of a round; touches nothing else */
+function mats_(b) {
+  const round = String(b.round || currentRound_()).trim(), l = Array.isArray(b.mats) ? b.mats : [];
+  if (!round) return { error: 'ยังไม่มีรอบ' };
+  const sh = sheet_(SH_MATS, MAT_COLS);
+  rows_(SH_MATS, MAT_COLS).filter(r => r.round === round).map(r => r._row).sort((a, c) => c - a).forEach(n => sh.deleteRow(n));
+  const out = l.map(m => MAT_COLS.map(c => c === 'round' ? round : String(m[c] == null ? '' : m[c])));
+  if (out.length) sh.getRange(sh.getLastRow() + 1, 1, out.length, MAT_COLS.length).setNumberFormat('@').setValues(out);
+  log_([{ sn: round, action: 'mats', note: out.length + ' รายการวัสดุ', by: WHO_ || '', time: new Date().toISOString() }]);
+  return { ok: true, round: round, count: out.length };
+}
 function import_(b) {
   const round = String(b.round || '').trim();
   if (!round || !Array.isArray(b.items) || !b.items.length) return { error: 'missing round or items' };
@@ -669,6 +686,18 @@ function rxRun_() {
   return { ok: true, log: ['ใบรอรับ ' + out.length + ' ใบ' + (reached || !top ? '' : ' (ยังค้นไม่ครบ กดอีกครั้ง)')] };
 }
 
+/* คลังปลายทางของการโอน: user types e.g. "cpn" or "rng" -> CRM warehouses that match (read-only) */
+function whFind_(term) {
+  if (term.length < 2) throw new Error('พิมพ์ชื่อคลังอย่างน้อย 2 ตัว');
+  let l = [];
+  try { l = crmJson_(CRM_A + '/warehouses/default/autoComplete?term=' + encodeURIComponent(term)).filter(w => w.id).map(w => ({ id: String(w.id), name: String(w.value || w.label || '').trim() })); } catch (e) {}
+  if (!l.length) { /* fallback: the warehouse list page */
+    const t = itemsTable_(crm_(CRM_A + '/warehouses/default/list?WarehousesSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(term)));
+    crm_(CRM_A + '/warehouses/default/list?clearingSearch=1');
+    const re = /warehouses\/default\/details\?id=(\d+)[^>]*>([^<]+)</g; let m; while ((m = re.exec(t))) if (!l.some(x => x.id === m[1])) l.push({ id: m[1], name: txt_(m[2]) });
+  }
+  return { ok: true, list: l.slice(0, 30) };
+}
 /* date the Excel was pulled: "...10-12-69.xlsx" = 10 Dec 2569 BE -> '2026-12-10'. '' when the name has no date */
 function fileDate_(name) {
   const m = String(name || '').match(/(\d{1,2})-(\d{1,2})-(\d{2,4})/); if (!m) return '';
