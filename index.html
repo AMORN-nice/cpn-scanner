@@ -531,6 +531,8 @@ function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4
    only ชาญวิทย์'s "ดึงใบใหม่" goes to CRM. Each press re-checks that one doc in CRM first and skips it if it was already done there. */
 const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false,f:''};
 const apvMod=d=>d.m==='S'?'stockTransfers':'materialsControls';
+/* newest first (AMORN 2026-12-14): month from the doc name (STRF-202612-… / REQ2612-…), then the CRM id */
+function apvYm(d){const m=String(d.name||'').match(/^[A-Z]+-?(\d{4,6})-/);if(!m)return 0;const x=m[1];return +(x.length===4?'20'+x:x)}
 function aprView(v){
   if(!apv.pin&&document.activeElement&&/^ap(in|who)$/.test(document.activeElement.id)&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
   if(!apv.pin){v.innerHTML=`<p class="help">หน้าสำหรับผู้อนุมัติ เลือกชื่อแล้วใส่ PIN ของตัวเอง (ต้องใส่ทุกครั้งที่เปิดหน้านี้)</p>
@@ -539,7 +541,7 @@ function aprView(v){
     $('#apwho').onchange=e=>{apv.pick=e.target.value};
     $('#apf').onsubmit=async e=>{e.preventDefault();apv.pick=$('#apwho').value;const pin=$('#apin').value.trim();if(!apv.pick){toast('เลือกชื่อก่อน');return}if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
     return}
-  const L0=(S.apq||[]).filter(d=>d.w===apv.who),L=L0.filter(d=>!apv.f||d.t===apv.f).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const L0=(S.apq||[]).filter(d=>d.w===apv.who),L=L0.filter(d=>!apv.f||d.t===apv.f).sort((a,b)=>apvYm(b)-apvYm(a)||(+b.id||0)-(+a.id||0));
   for(const k of [...apv.sel])if(!L.some(d=>d.k===k))apv.sel.delete(k);
   const n=apv.sel.size,open=new Set([...v.querySelectorAll('details[data-apk][open]')].map(x=>x.dataset.apk));
   v.innerHTML=`<div class="row"><b class="grow">เข้าใช้เป็น ${esc(APVN[apv.who])}</b><button data-ap="out">ออก</button></div>

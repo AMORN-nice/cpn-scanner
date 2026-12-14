@@ -489,6 +489,7 @@ function retRun_(id) {
       todo.filter(sn => !hasSn_(P.sns, sn) && !bad.some(x => x.indexOf(sn + ':') === 0)).forEach(sn => bad.push(sn + ': ไม่ขึ้นในใบ'));
       if (P.apv.some(x => /Super User/i.test(x))) bad.push('ผู้อนุมัติยังมี Super User: ' + P.apv.join(' / '));
       log.push(nm + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
+      apvNote_('S', strf.id);
     } catch (e) { bad.unshift(e.message); }
     b.err = bad.join(' · ');
     if (b.err) log.push('✗ ' + nm + ': ' + b.err);
@@ -593,6 +594,7 @@ function instRun_(id) {
       const t = new Date().toISOString();
       b.done.forEach(sn => ['cut', 'cutstrf', 'strfid', 'cutwo', 'strfst', 'cutreq'].forEach(a => extra.push({ sn: sn, action: a, note: { cut: '', cutstrf: strf.name, strfid: strf.id, cutwo: wo, strfst: P.status, cutreq: '' }[a], by: sysBy_('ระบบติดตั้ง'), time: t })));
       log.push(b.vpn + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
+      apvNote_('S', strf.id);
     } catch (e) { bad.unshift(e.message); }
     b.err = bad.join(' · ');
     if (b.err) log.push('✗ ' + b.vpn + ': ' + b.err);
@@ -858,6 +860,7 @@ function cutRun_(only) {
       const really = items.filter(x => hasSn_(P.sns, x.sn));
       really.forEach(x => out.push(E(x.sn, 'cut'), E(x.sn, 'cutstrf', strf.name), E(x.sn, 'strfid', strf.id), E(x.sn, 'strfst', P.status), E(x.sn, 'cutreq', '')));
       logLocked_(out);
+      apvNote_('S', strf.id);
       log.push((bad.length ? '✗ ' : '✓ ') + g + ' → ' + strf.name + ': ใส่ของแล้ว ' + really.length + '/' + items.length + (bad.length ? ' · ' + bad.join(' · ') : ''));
     } catch (e) { log.push('✗ ' + g + ': หยุด · ' + e.message); }
   });
@@ -1207,6 +1210,7 @@ function cabJob_(b, me, pg, log, tag) {
       if (P.lines !== s.pieces.length) throw new Error(s.mc + ' มีสาย ' + P.lines + ' บรรทัด (ต้องมี ' + s.pieces.length + ')');
       if (P.status === 'Pending Confirmation') { pg(s.mc + ' · Approve รอบ 2', 0.9); P = mcApprove_(s.mcid, P); }
       s.st = P.status; s.doc = P.doc; s.lines = P.lines;
+      if (/^Pending/i.test(P.status)) apvNote_('M', s.mcid);
     } catch (e) { s.err = e.message; b.err = (s.mc || s.kind + ' ' + s.wo) + ': ' + e.message; log.push('✗ ' + tag + ': ' + b.err); }
   });
 }
@@ -1238,6 +1242,9 @@ function apvRead_(m, id) {
 }
 /* sheet row for a doc: kept while it waits for ชาญวิทย์ or สุรเทพ, removed otherwise */
 const apvEntry_ = d => ({ sn: d.k, action: 'apq', note: d.w && /^Pending/i.test(d.status) ? JSON.stringify(Object.assign({}, d, { canA: undefined, canR: undefined })) : '', by: sysBy_('ระบบอนุมัติ'), time: new Date().toISOString() });
+/* a doc the app just made and that now waits for ชาญวิทย์ / สุรเทพ goes straight into their อนุมัติใบงาน list (AMORN 2026-12-14).
+   Read-only; a failure here never stops the job. */
+function apvNote_(m, id) { try { if (id) logLocked_([apvEntry_(apvRead_(m, id))]); } catch (e) {} }
 function apvPull_(w) {
   if (w !== 'CW') return { ok: true, log: ['รายการของพี่สุรเทพมาจากใบที่พี่ชาญวิทย์ดึงไว้ ไม่ต้องดึงเอง'] };
   const known = {}; (state_().apq || []).forEach(d => known[d.k] = d);
