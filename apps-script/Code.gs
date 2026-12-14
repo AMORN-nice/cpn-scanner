@@ -839,9 +839,20 @@ function cutRun_(only) {
 
 /* ค้นหาเลข WO (read-only, AMORN 2026-12-14): the WO's details + its STRF / REQ / RET docs (no serials).
    Rows are read from the WO page's related boxes; each box pages 10 rows (pager link ..._page=N), so later pages are read too. */
+/* a WO name -> id. WO2612-218340: the id is the number after "-". Other names (e.g. WOPI0127) are found in All Workorders (listAll),
+   AMORN 2026-12-14: the normal Workorders list does not show them. Only an exact name match counts. */
+function woIdByName_(wo) {
+  const m = wo.match(/^WO\d{4}-(\d+)$/); if (m) return m[1];
+  const h = crm_(CRM_A + '/workorders/default/listAll?WorkordersSearchForm%5BanyMixedAttributes%5D=' + encodeURIComponent(wo));
+  crm_(CRM_A + '/workorders/default/listAll?clearingSearch=1');
+  const ids = [], re = /workorders\/default\/details\?id=(\d+)[^>]*>\s*([^<]+?)\s*</g; let x;
+  while ((x = re.exec(h))) if (k_(x[2]) === k_(wo) && ids.indexOf(x[1]) < 0) ids.push(x[1]);
+  return ids.length === 1 ? ids[0] : '';
+}
 function woFind_(wo) {
-  const id = woId_(wo), h = crm_(CRM_A + '/workorders/default/details?id=' + id);
-  if (h.indexOf(wo) < 0) return { ok: true, sn: wo, found: false };
+  const id = woIdByName_(wo); if (!id) return { ok: true, sn: wo, found: false };
+  const h = crm_(CRM_A + '/workorders/default/details?id=' + id);
+  if (h.toUpperCase().indexOf(wo) < 0) return { ok: true, sn: wo, found: false };
   const c = n => cell_(h, n).text, docs = [], seen = {};
   const take = (html, re, kind) => html.split(/<tr[\s>]/).slice(1).forEach(r => {
     const m = r.match(re); if (!m || seen[kind + m[1]]) return; seen[kind + m[1]] = 1;
@@ -860,7 +871,7 @@ function woFind_(wo) {
 /* ค้นหา SN (read-only): where it is now (Active row), its movement rows, and the STRF that put it there */
 function crmFind_(sn) {
   if (!sn) throw new Error('ไม่มี Serial');
-  if (/^WO\d{4}-\d+$/i.test(sn)) return woFind_(sn.toUpperCase()); /* search by WO number (AMORN 2026-12-14) */
+  if (/^WO[A-Z0-9-]+$/i.test(sn)) { const r = woFind_(sn.toUpperCase()); if (r.found) return r; } /* search by WO number (AMORN 2026-12-14); not found -> try as a serial */
   if (/^STRF-\d{6}-\d+$/i.test(sn)) { /* search by STRF number (AMORN 2026-12-12): the STRF and its item list */
     const id = strfIdByName_(sn.toUpperCase()); if (!id) return { ok: true, sn: sn, found: false };
     const P = strfRead_(id);
