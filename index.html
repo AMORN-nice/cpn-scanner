@@ -554,18 +554,18 @@ function aprView(v){
       <div class="note">${esc([d.from&&d.to?d.from+' → '+d.to:d.from||d.to,d.wo&&'WO '+d.wo,d.site&&'Site '+d.site,d.by&&(d.m==='S'?'ผู้ขอ ':'Supervisor ')+d.by].filter(Boolean).join(' · '))}</div>${d.desc?`<div class="note">${esc(d.desc)}</div>`:''}
       <details data-apk="${esc(d.k)}"${open.has(d.k)?' open':''}><summary>รายการของในใบ (${(d.items||[]).length})</summary><table class="stack"><thead><tr><th>ชื่อ</th><th>จำนวน</th><th>Serial / Drum</th></tr></thead><tbody>${(d.items||[]).map(t=>`<tr><td>${esc(t.n)}</td><td>${esc(t.q)}</td><td>${esc(t.s)}</td></tr>`).join('')}</tbody></table></details>
       <div class="row" style="margin:6px 0 0"><button class="okb" data-ap="do1" data-act="approve" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Approve</button><button class="badb" data-ap="do1" data-act="refuse" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Refuse</button></div></div>`).join(''):`<div class="empty">ไม่มีใบที่รอ${esc(APVN[apv.who])}${apv.who==='CW'?' (กดดึงใบใหม่จาก CRM)':''}</div>`}`}
-async function apvRun(keys,act){if(crmBusy||apv.busy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}
+async function apvRun(keys,act,many){if(crmBusy||apv.busy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}
   const names=keys.map(k=>((S.apq||[]).find(d=>d.k===k)||{}).name||k);
-  if(!confirm((act==='refuse'?'Refuse ':'Approve ')+keys.length+' ใบ?\n'+names.join('\n')))return;
+  if(!confirm((act==='refuse'?'Refuse ':'Approve ')+keys.length+' ใบ?'+(many&&act==='approve'?'\n(ใบที่ไม่มีของจะข้ามไป)':'')+'\n'+names.join('\n')))return;
   apv.busy=crmBusy=true;render();const log=[];let i=0;const stop=progStart((act==='refuse'?'Refuse':'Approve')+' '+keys.length+' ใบ',()=>`· ใบที่ ${Math.min(i+1,keys.length)} จาก ${keys.length}`);
-  try{for(;i<keys.length;i++){try{const j=await api({action:'crm_apv_do',who:apv.who,apin:apv.pin,k:keys[i],act});log.push((j.skip?'– ':'✓ ')+j.msg);apv.sel.delete(keys[i])}catch(err){log.push('✗ '+names[i]+': '+String(err));if(/PIN/.test(String(err)))break}}}
+  try{for(;i<keys.length;i++){try{const j=await api({action:'crm_apv_do',who:apv.who,apin:apv.pin,k:keys[i],act,skipEmpty:!!many});log.push((j.skip?'– ':'✓ ')+j.msg);apv.sel.delete(keys[i])}catch(err){log.push('✗ '+names[i]+': '+String(err));if(/PIN/.test(String(err)))break}}}
   finally{stop();apv.busy=crmBusy=false;crmShow('<b>เสร็จแล้ว</b>'+log.map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join(''),log.some(x=>/^✗/.test(x)));load()}}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ap]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.ap;
   if(a==='f'){apv.f=apv.f===b.dataset.t?'':b.dataset.t;apv.sel.clear();render();return}/* press again = show all */
   if(a==='out'){apv.who='';apv.pin='';apv.pick='';apv.sel.clear();render();return}
   if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอพี่ชาญวิทย์','ดึงใบเสร็จแล้ว');return}
   if(a==='do1'){apvRun([b.dataset.k],b.dataset.act);return}
-  if(a==='many'){apvRun([...apv.sel],b.dataset.act);return}});
+  if(a==='many'){apvRun([...apv.sel],b.dataset.act,true);return}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.ap)return;
   if(t.dataset.ap==='all'){const L=(S.apq||[]).filter(d=>d.w===apv.who&&(!apv.f||d.t===apv.f));if(t.checked)L.forEach(d=>apv.sel.add(d.k));else apv.sel.clear();render()}
   else if(t.dataset.ap==='one'){t.checked?apv.sel.add(t.dataset.k):apv.sel.delete(t.dataset.k);render()}});

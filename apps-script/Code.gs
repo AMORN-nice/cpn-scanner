@@ -68,7 +68,7 @@ function doPost(e) {
       if (b.action === 'crm_wh_find') return out_(whFind_(String(b.term || '').trim()));
       if (b.action === 'crm_apv_login') { apvAcc_(b); return out_({ ok: true, who: APV_WHO_[b.who] }); }
       if (b.action === 'crm_apv_pull') return out_(apvPull_(apvAcc_(b)));
-      if (b.action === 'crm_apv_do') return out_(apvDo_(apvAcc_(b), String(b.k || ''), b.act === 'refuse' ? 'refuse' : 'approve'));
+      if (b.action === 'crm_apv_do') return out_(apvDo_(apvAcc_(b), String(b.k || ''), b.act === 'refuse' ? 'refuse' : 'approve', !!b.skipEmpty));
       if (b.action === 'crm_apv_peek') { apvAcc_(b); const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'crm_peek') { const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'ret_run') return out_(retRun_(b.id));
@@ -1278,11 +1278,13 @@ function apvPull_(w) {
   log.unshift('ใบที่รอ' + APV_WHO_[w] + ': ใหม่/เปลี่ยน ' + added + ' ใบ · มีในชีตแล้ว ' + same + ' ใบ' + (late_() ? ' · หมดเวลา กดดึงอีกครั้งเพื่อทำต่อ' : ''));
   return { ok: true, log: log };
 }
-function apvDo_(w, k, act) {
+function apvDo_(w, k, act, skipEmpty) {
   const m = k[0], id = k.slice(1);
   if (!APV_MOD_[m] || !/^\d+$/.test(id)) throw new Error('ไม่รู้จักใบนี้');
   const mod = APV_MOD_[m][0], P = apvRead_(m, id);
   if (P.w !== w || !P.canA) { logLocked_([apvEntry_(P)]); return { ok: true, skip: true, msg: P.name + ' ไม่ได้รอ' + APV_WHO_[w] + 'แล้ว (สถานะ ' + (P.status || '?') + ') ข้ามไป' }; }
+  /* Approve many (AMORN 2026-12-14): a doc with no items is skipped, it stays in the list */
+  if (skipEmpty && act === 'approve' && !(P.items || []).length) { logLocked_([apvEntry_(P)]); return { ok: true, skip: true, msg: P.name + ' ไม่มีของในใบ ข้ามไป (ยังอยู่ในรายการ)' }; }
   if (act === 'refuse' && !P.canR) throw new Error(P.name + ' ไม่มีปุ่ม Refuse');
   crm_(CRM_A + '/' + mod + '/default/' + act + '?id=' + id);
   const Q = apvRead_(m, id);
