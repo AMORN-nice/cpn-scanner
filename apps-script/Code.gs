@@ -79,6 +79,7 @@ function doPost(e) {
       if (b.action === 'crm_rx') return out_(rxRun_());
       if (b.action === 'crm_enrich') return out_(enrichRun_(b.since || ''));
       if (b.action === 'crm_cut') return out_(cutRun_(b.sns || null));
+      if (b.action === 'crm_xfer_run') return out_(xferRun_(String(b.id || '')));
       if (b.action === 'inst_sync') return out_(instSync_());
       if (b.action === 'crm_cab_find') return out_({ ok: true, rows: cabStock_(cabFind_(b.q), cabBusyGm_()) });
       if (b.action === 'crm_cab_run') return out_(cabRun_(b.id || '', !!b.retry));
@@ -390,7 +391,7 @@ function strfCreate_(o) {
   const ad = (o.addr && S.serviceOrderDestinationAddress) || {}, a = f => ad['destinationAddress_' + f] || '';
   const before = strfList_(1).map(r => r.id);
   const res = crm_(path, { method: 'post', payload: form_([
-    ['YII_CSRF_TOKEN', tok], ['StockTransfer[name]', name], ['StockTransfer[status][value]', 'Initial'], ['StockTransfer[sapStockTransferType][value]', RET_SAP_],
+    ['YII_CSRF_TOKEN', tok], ['StockTransfer[name]', name], ['StockTransfer[status][value]', 'Initial'], ['StockTransfer[sapStockTransferType][value]', o.sap || RET_SAP_],
     ['StockTransfer[requestor][id]', RET_REQ_[0]], ['StockTransfer_requestor_name', RET_REQ_[1]],
     ['StockTransfer[fromWarehouse][id]', o.from[0]], ['StockTransfer_fromWarehouse_name', o.from[1]],
     ['StockTransfer[toWarehouse][id]', o.to[0]], ['StockTransfer_toWarehouse_name', o.to[1]],
@@ -868,6 +869,136 @@ function cutRun_(only) {
   return { ok: true, log: log, more: more };
 }
 
+
+/* ---- โอนระหว่างคลัง (taught by AMORN 2026-12-14): CPN1 -> another warehouse, SAP 311, one sheet per doc.
+   With a WO: open the STRF in that WO; without: Stock Transfers > Create. Approvers come from the two warehouses.
+   Description: "โอนของจาก <from> ไป <to>" then one line per item "<name> <number> <qty unit>".
+   Approve once (Initial -> Pending Checks), then each item from CPN1 stock (SAP Stock OnHand = a Goods Movement row):
+   Request = qty transferred, Reason = picked in the app, item Description blank. Cable only as a whole piece. */
+const XF_SAP_ = '311_STRF_Between_StorageLocation';
+function xferAll_() { return state_().xfer || []; }
+function xfSave_(t) {
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try { log_([{ sn: t.id, action: 'xfer', note: JSON.stringify(t), by: sysBy_('ระบบโอนคลัง'), time: new Date().toISOString() }]); } finally { lock.releaseLock(); }
+}
+const xfNo_ = (sh, l) => sh === 'ZOFC' ? l.drum : sh === 'ZASS' ? l.sn : l.code;
+function xfDesc_(t) { return ['โอนของจาก ' + t.from + ' ไป ' + t.to.name].concat((t.lines || []).map(l => [l.name, xfNo_(t.sheet, l), l.qty + ' ' + (l.unit || '')].filter(Boolean).join(' ').trim())).join('\n'); }
+/* Goods Movement rows of a search, all pages (max 20) */
+function xfGmRows_(q) {
+  const rows = [];
+  for (let pg = 1; pg <= 20; pg++) { const P = gmPage_(q, pg); P.rows.forEach(r => { if (!rows.some(x => x.gm === r.gm)) rows.push(r); }); if (P.rows.length < 10 || pg * 10 >= P.total) break; }
+  crm_(CRM_A + '/goodsMovements/default/list?clearingSearch=1');
+  return rows;
+}
+/* the CPN1 stock row (gm id) of one line; never guesses: ZOFC = drum + ML piece, ZASS = serial, ZSPA = name + code with enough Available */
+function xfGm_(sh, l, used) {
+  if (sh === 'ZOFC' || sh === 'ZASS') {
+    const id = String(xfNo_(sh, l) || '').trim(); if (!id) throw new Error('ไม่มี' + (sh === 'ZOFC' ? 'เลขดรัม' : ' Serial'));
+    let c = cabStock_(xfGmRows_(id).filter(r => sameSn_(r.drum, id)), used);
+    const m = sh === 'ZOFC' && String(l.ml || '').match(/(\d+)\s*-\s*(\d+)/);
+    if (m) { const lo = Math.min(+m[1], +m[2]), hi = Math.max(+m[1], +m[2]); c = c.filter(r => r.lo === lo && r.hi === hi); }
+    if (c.length !== 1) throw new Error('เจอ ' + c.length + ' ชิ้นใน CPN1 ที่ตรงกับ ' + id + (m ? ' ML ' + l.ml : '') + ' (ต้องเจอ 1) ไม่เดา');
+    return c[0].gm;
+  }
+  const rows = xfGmRows_(l.name).filter(r => r.wh === 'CPN1' && r.avail >= +l.qty && !used[r.gm]);
+  for (let i = 0; i < Math.min(rows.length, 5); i++) {
+    const G = crmJson_(CRM_A + '/goodsMovements/default/GetGoodsMovementDataForAutoComplete?id=' + rows[i].gm);
+    const PT = crmJson_(CRM_A + '/stockTransferItems/default/GetProductTemplateData?id=' + G.productTemplate_id);
+    if (l.code && k_(PT.stockTransferItemCode) === k_(l.code)) return rows[i].gm;
+  }
+  throw new Error('หา ' + (l.code || '') + ' ' + l.name + ' ใน CPN1 ที่มีพอ ' + l.qty + ' ไม่เจอ (เจอชื่อตรง ' + rows.length + ' แถว)');
+}
+/* item rows now in an STRF (all pages) */
+function xfItemCount_(id) {
+  const ids = {}, add = h => h.split(/<tr[\s>]/).slice(1).forEach(r => { const m = r.match(/stockTransferItems\/default\/details\?id=(\d+)/); if (m) ids[m[1]] = 1; });
+  const h = crm_(CRM_A + '/stockTransfers/default/details?id=' + id); add(h);
+  const pg = (h.match(/href="([^"]*StockTransferItem_page=\d+[^"]*)"/) || [])[1];
+  if (pg) for (let n = 2; n < 30; n++) { const before = Object.keys(ids).length; add(crm_(pg.replace(/&amp;/g, '&').replace(/^https?:\/\/[^/]+/, '').replace(/StockTransferItem_page=\d+/, 'StockTransferItem_page=' + n))); if (Object.keys(ids).length === before) break; }
+  return Object.keys(ids).length;
+}
+/* what CRM fills for this stock row, checked against the line (whole cable piece, same serial, same code) */
+function xfCheck_(sh, l, gm) {
+  const G = crmJson_(CRM_A + '/goodsMovements/default/GetGoodsMovementDataForAutoComplete?id=' + gm);
+  const PT = crmJson_(CRM_A + '/stockTransferItems/default/GetProductTemplateData?id=' + G.productTemplate_id);
+  if (sh === 'ZOFC' && num_(G.quantity) !== +l.qty) throw new Error('ท่อนนี้ยาว ' + G.quantity + ' ไม่ใช่ ' + l.qty + ' (สายโอนได้ทั้งท่อนเท่านั้น ตัดแบ่งก่อน)');
+  if (sh === 'ZASS' && !sameSn_(G.sapSupplierBatchNo, l.sn)) throw new Error('Serial ใน CRM คือ ' + G.sapSupplierBatchNo + ' ไม่ใช่ ' + l.sn);
+  if (l.code && PT.stockTransferItemCode && k_(PT.stockTransferItemCode) !== k_(l.code)) throw new Error('รหัสใน CRM คือ ' + PT.stockTransferItemCode + ' ไม่ใช่ ' + l.code);
+  return { G: G, PT: PT };
+}
+function xfAddItem_(strfId, sh, l, gm, reason) {
+  const path = CRM_A + '/stockTransferItems/default/createFromRelation?relationAttributeName=stockTransfer&relationModelId=' + strfId + '&relationModuleId=stockTransfers&redirectUrl=' + encodeURIComponent(CRM_A + '/stockTransfers/default/details?id=' + strfId);
+  const h = crm_(path); if (!csrf_(h)) throw new Error('เปิดฟอร์มใส่ของไม่ได้');
+  const C = xfCheck_(sh, l, gm), G = C.G, PT = C.PT;
+  const pairs = formPairs_(h), v = {
+    'StockTransferItem[goodsMovement][id]': gm, 'StockTransferItem[identityNumber]': G.sapSupplierBatchNo || '', 'StockTransferItem[sapBatch]': G.sapBatchNumber || '',
+    'StockTransferItem[productTemplate][id]': G.productTemplate_id, 'StockTransferItem[requestQuantity]': l.qty, 'StockTransferItem[reason][value]': reason,
+    'StockTransferItem[suppliedQuantity]': G.quantity, 'StockTransferItem[receivedQuantity]': G.quantity,
+    'StockTransferItem[suppliedMark1]': G.mark1 || 0, 'StockTransferItem[suppliedMark2]': G.mark2 || 0, 'StockTransferItem[receivedMark1]': G.mark1 || 0, 'StockTransferItem[receivedMark2]': G.mark2 || 0,
+    'StockTransferItem[name]': PT.stockTransferItemName, 'StockTransferItem[code]': PT.stockTransferItemCode, 'StockTransferItem[unit]': PT.stockTransferItemUnit, 'StockTransferItem[description]': '' };
+  /* name boxes beside the id fields: fill when the form has them */
+  [['StockTransferItem_goodsMovement_name', G.name], ['StockTransferItem_productTemplate_name', G.productTemplate_name], ['StockTransferItem_stockTransfer_name', null]].forEach(([k, x]) => { if (x != null && pairs.some(p => p[0] === k)) v[k] = x; });
+  const r = crm_(path, { method: 'post', payload: form_(setPairs_(pairs, v).concat([['save', 'save']])) });
+  const e = ferr_(r); if (e) throw new Error('บันทึกของไม่ผ่าน: ' + e);
+}
+/* run one saved transfer: open (or reuse our own) STRF, approve once, add each line; progress saved after every line so a retry never adds twice */
+function xferRun_(id) {
+  const t0 = xferAll_().filter(x => x.id === id)[0]; if (!t0) throw new Error('ไม่เจอใบโอนนี้ในชีต');
+  const t = JSON.parse(JSON.stringify(t0)), log = [], me = crmMe_(), lines = t.lines || [], nm = t.sheet + ' → ' + (t.to && t.to.name || '');
+  t.done = t.done || []; t.err = '';
+  const pg = (x, f) => prog_(nm + ' · ' + x, f);
+  try {
+    if (!t.to || !t.to.id) throw new Error('ไม่มีคลังปลายทาง');
+    if (RET_RS_.indexOf(t.reason) < 0) throw new Error('ยังไม่ได้เลือก Reason ในแอป');
+    if (['ZASS', 'ZSPA', 'ZOFC'].indexOf(t.sheet) < 0) throw new Error('ชีต ' + t.sheet + ' ไม่รู้จัก');
+    if (t.strfst && OPEN_.indexOf(t.strfst) < 0) throw new Error((t.strf || '') + ' สถานะ ' + t.strfst + ' แก้ไม่ได้แล้ว');
+    const wo = String(t.wo || '').trim().toUpperCase(), woId = wo ? woIdByName_(wo) : '';
+    if (wo && !woId) throw new Error('หา ' + wo + ' ใน All Workorder ไม่เจอ (หรือเจอหลายใบ)');
+    if (wo && crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
+    /* 0. find every line in CPN1 stock first: nothing is opened in CRM while a line does not fit */
+    const used = {}, gms = {}, pre = [];
+    lines.forEach((l, i) => {
+      if (t.done.indexOf(l.k) >= 0) return;
+      pg('เช็คของ ' + (i + 1) + '/' + lines.length + ' · ' + l.name, 0.15 * i / lines.length);
+      try { const gm = xfGm_(t.sheet, l, used); used[gm] = 1; xfCheck_(t.sheet, l, gm); gms[l.k] = gm; } catch (e) { pre.push((xfNo_(t.sheet, l) || l.name) + ': ' + e.message); }
+    });
+    if (pre.length) throw new Error((t.strf ? 'ยังไม่ใส่ของ' : 'ยังไม่เปิดใบ') + ' เพราะ ' + pre.join(' · '));
+    /* 1. our own STRF from an earlier run, else a new one */
+    let strf = null;
+    if (t.strfid) { const P = strfRead_(t.strfid); if (P.by !== me) throw new Error(t.strf + ' เปิดโดย ' + P.by + ' ห้ามแตะ'); if (OPEN_.indexOf(P.status) < 0) throw new Error(t.strf + ' สถานะ ' + P.status + ' แก้ไม่ได้แล้ว'); strf = { id: t.strfid, name: P.name }; log.push(nm + ': ใช้ใบ ' + P.name); }
+    else {
+      pg('เปิดใบ STRF', 0.05);
+      strf = strfCreate_({ wo: wo, woId: woId, from: CPN1_, to: [t.to.id, t.to.name], desc: xfDesc_(t), apv: null, addr: false, sap: XF_SAP_ });
+      t.strf = strf.name; t.strfid = strf.id; xfSave_(t); log.push(nm + ': เปิดใบ ' + strf.name);
+    }
+    /* 2. approve once */
+    let P = strfRead_(strf.id);
+    if (P.by !== me) throw new Error(strf.name + ' เปิดโดย ' + P.by + ' ห้ามแตะ');
+    if (P.status === 'Initial') { crm_(CRM_A + '/stockTransfers/default/approve?id=' + strf.id); P = strfRead_(strf.id); }
+    t.strfst = P.status;
+    if (P.status !== 'Pending Checks') throw new Error(strf.name + ' สถานะ ' + (P.status || '?') + ' (ต้องเป็น Pending Checks)');
+    /* 3. items */
+    const bad = [];
+    lines.forEach((l, i) => {
+      if (t.done.indexOf(l.k) >= 0) return;
+      pg(strf.name + ' · ใส่ของ ' + (i + 1) + '/' + lines.length + ' · ' + l.name, 0.2 + 0.8 * i / lines.length);
+      try {
+        const gm = gms[l.k];
+        const n0 = xfItemCount_(strf.id);
+        xfAddItem_(strf.id, t.sheet, l, gm, t.reason);
+        if (xfItemCount_(strf.id) !== n0 + 1) throw new Error('บันทึกแล้วไม่ขึ้นในใบ ให้เช็คใน CRM ก่อนกดซ้ำ');
+        t.done.push(l.k); xfSave_(t);
+      } catch (e) { bad.push((xfNo_(t.sheet, l) || l.name) + ': ' + e.message); }
+    });
+    P = strfRead_(strf.id); t.strfst = P.status;
+    if (P.apv.some(x => /Super User/i.test(x))) bad.push('ผู้อนุมัติยังมี Super User: ' + P.apv.join(' / '));
+    log.push(nm + ' → ' + strf.name + ': ใส่ของแล้ว ' + t.done.length + '/' + lines.length);
+    t.err = bad.join(' · ');
+    apvNote_('S', strf.id);
+  } catch (e) { t.err = e.message + (t.err ? ' · ' + t.err : ''); }
+  if (t.err) log.push('✗ ' + nm + ': ' + t.err);
+  xfSave_(t);
+  return { ok: true, log: log };
+}
 
 /* ค้นหาเลข WO (read-only, AMORN 2026-12-14): the WO's details + its STRF / REQ / RET docs (no serials).
    Rows are read from the WO page's related boxes; each box pages 10 rows (pager link ..._page=N), so later pages are read too. */
