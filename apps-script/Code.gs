@@ -466,7 +466,7 @@ function retRun_(id) {
       /* 2. WO: typed in the app, else from the STRF that took the items to the customer. From CPN1 with no WO typed: a new STRF without a WO (Stock Transfers > Create) */
       let wo = String(b.wo || '').trim().toUpperCase();
       if (!wo && cust) { const f = []; src.forEach(s => { const w = retWo_(s); if (f.indexOf(w) < 0) f.push(w); }); if (f.length !== 1) throw new Error('ของในใบนี้มาจาก WO ' + f.length + ' ใบ (' + f.join(', ') + ') ไม่เดา ใส่เลข WO ในแอปเอง'); wo = f[0]; }
-      const woId = wo ? (wo.match(/-(\d+)$/) || [])[1] : ''; if (wo && !woId) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo);
+      const woId = wo ? woIdByName_(wo) : ''; if (wo && !woId) throw new Error('หา ' + wo + ' ใน All Workorder ไม่เจอ (หรือเจอหลายใบ)');
       if (wo && crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
       b.wo = wo;
       /* 3. STRF: this return's own, else our own open one for the same job, else a new one. Never touch someone else's. */
@@ -569,7 +569,7 @@ function instRun_(id) {
       if (!todo.length && !b.done.length) throw new Error('ไม่มีชิ้นไหนอยู่ใน CPN1 ไม่เปิดใบ');
       /* 2. WO */
       const wo = String(b.wo || '').trim().toUpperCase() || instWo_(b.vpn);
-      const woId = (wo.match(/-(\d+)$/) || [])[1]; if (!woId) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo);
+      const woId = woIdByName_(wo); if (!woId) throw new Error('หา ' + wo + ' ใน All Workorder ไม่เจอ (หรือเจอหลายใบ)');
       if (crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
       b.wo = wo;
       /* 3. STRF: this job's own, else our own open one for the same WO to ASSET@Customer, else a new one */
@@ -799,7 +799,7 @@ function cutRun_(only) {
     if (only && !only.some(x => sameSn_(x, sn))) return;
     let wo = s.cutwo || '', dest = s.dest || ''; try { const r = JSON.parse(s.cutreq); wo = r.wo || wo; dest = r.dest || dest; } catch (e) {}
     wo = String(wo).trim().toUpperCase(); dest = String(dest).trim();
-    const isW = /^WO\d{4}-\d+$/.test(wo), g = isW ? (dest ? wo + ' → ' + dest : wo) : NODE.test(dest) ? 'ปลายทาง ' + dest : '';
+    const isW = /^WO[A-Z0-9-]+$/.test(wo), g = isW ? (dest ? wo + ' → ' + dest : wo) : NODE.test(dest) ? 'ปลายทาง ' + dest : '';
     if (!g) { skip.push(sn); return; }
     (groups[g] = groups[g] || []).push({ sn: sn, s: s, dest: dest, wo: isW ? wo : '' });
   });
@@ -814,7 +814,7 @@ function cutRun_(only) {
     try {
       let W = null, woId = '';
       if (isWo) {
-        woId = (wo.match(/-(\d+)$/) || [])[1];
+        woId = woIdByName_(wo); if (!woId) throw new Error('หา ' + wo + ' ใน All Workorder ไม่เจอ (หรือเจอหลายใบ)');
         const h = crm_(CRM_A + '/workorders/default/details?id=' + woId);
         if (h.indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
         W = { customer: cell_(h, 'Customer').text, so: cell_(h, 'Service Order').text };
@@ -1034,7 +1034,7 @@ const ferr_ = r => {
   if (m.length) return m.join(' · ');
   return /id="edit-form"/.test(r) ? 'CRM ไม่บันทึก (ยังอยู่หน้าฟอร์ม): ' + txt_((r.match(/<form[^>]*id="edit-form"[\s\S]{0,3000}/) || [''])[0]).slice(0, 300) : '';
 };
-const woId_ = wo => { const id = (String(wo).match(/-(\d+)$/) || [])[1]; if (!id) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo); return id; };
+const woId_ = wo => { const id = woIdByName_(String(wo).trim().toUpperCase()); if (!id) throw new Error('หา ' + wo + ' ใน All Workorder ไม่เจอ (หรือเจอหลายใบ)'); return id; };
 function mcIdsOnWo_(woId) {
   /* the WO page's Materials Controls box: 10 docs a page, oldest first, so a new doc is on the LAST page (WO 218337 has 2 pages) */
   const box = h => { const i = h.indexOf('MaterialsControlsForWorkorderRelatedListView'); if (i < 0) return null; const k = h.indexOf('class="keys"', i); return h.slice(i, k < 0 ? h.length : h.indexOf('</div>', k)); };
