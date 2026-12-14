@@ -335,7 +335,7 @@ function crmTest_() {
 /* ---- คืนของ: return to a central warehouse (taught by AMORN 2026-12-11, demo STRF-202612-00424) ---- */
 const RET_TO_ = { 'BKK1-คลังกลางคู้บอน': 4, 'BKK2-คลังย่อย Infrastructure': 2, 'BKK3-คลัง NetworkPlanning1 (DCN)': 1, 'BK1R-คลังกลางคู้บอน-Reuse': 131, 'BK1L-คลังกลางคู้บอน-Scrap': 134 };
 const RET_RS_ = ['Install', 'Damage', 'Terminate', 'Unused', 'Maintenance', 'Change Solution'];
-const RET_FROM_ = [470, 'ASSET@Customer'], RET_REQ_ = [1397, 'อภิสิทธิ์ แพงศรี 0917734518'], RET_SAP_ = 'ASSET_STRF_Between_StorageLocation';
+const RET_FROM_ = [470, 'ASSET@Customer'], RET_FROMS_ = { 'ASSET@Customer': 470, 'CPN1-คลังชุมพร': 16 }, RET_REQ_ = [1397, 'อภิสิทธิ์ แพงศรี 0917734518'], RET_SAP_ = 'ASSET_STRF_Between_StorageLocation';
 const OPEN_ = ['Initial', 'Pending Checks'];
 function retAll_() { return state_().ret || []; }
 function retSave_(b) {
@@ -396,7 +396,7 @@ function strfCreate_(o) {
   if (fresh.length !== 1) throw new Error('บันทึกใบ STRF แล้วหาใบใหม่ไม่เจอ (เจอ ' + fresh.length + ' ใบ) ให้เช็คใน CRM ก่อนกดซ้ำ');
   return { id: fresh[0].id, name: fresh[0].P.name };
 }
-function retCreate_(b, woId, toId) { return strfCreate_({ wo: b.wo, woId: woId, from: RET_FROM_, to: [toId, b.to], desc: b.desc, apv: null, addr: false }); }
+function retCreate_(b, woId, toId) { return strfCreate_({ wo: b.wo, woId: woId, from: retFrom_(b), to: [toId, b.to], desc: b.desc, apv: null, addr: false }); }
 function retAddItem_(strfId, strfName, wmId, reason) {
   const path = CRM_A + '/stockTransferItems/default/createFromRelation?relationAttributeName=stockTransfer&relationModelId=' + strfId + '&relationModuleId=stockTransfers&redirectUrl=' + encodeURIComponent(CRM_A + '/stockTransfers/default/details?id=' + strfId);
   const h = crm_(path);
@@ -415,46 +415,50 @@ function retAddItem_(strfId, strfName, wmId, reason) {
   const err = (r.match(/class="errorSummary"[\s\S]*?<\/div>/) || [])[0];
   if (err) throw new Error('บันทึกของไม่ผ่าน: ' + txt_(err));
 }
+/* source warehouse of a return: ASSET@Customer (old saves have none) or CPN1 (AMORN 2026-12-14) */
+function retFrom_(b) { const n = b.from || RET_FROM_[1]; if (!RET_FROMS_[n]) throw new Error('ต้นทาง "' + n + '" ไม่อยู่ในที่ใช้ได้'); return [RET_FROMS_[n], n]; }
 /* run one saved return (or every waiting one): check each serial is at that customer, reuse/open the STRF in the job's WO, approve once, add items */
 function retRun_(id) {
   const list = retAll_().filter(b => b.strfst !== 'Approved' && (!id || b.id === id));
   if (!list.length) return { ok: true, log: ['ไม่มีใบคืนที่รอ'] };
   const log = [], me = crmMe_();
   list.forEach((b0, bi) => {
-    const pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + b0.vpn + ' · ' + t, (bi + f) / list.length);
+    const nm = b0.vpn || b0.id, pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + nm + ' · ' + t, (bi + f) / list.length);
     const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [];
     b.done = b.done || []; b.err = ''; const bad = [];
     try {
       const toId = RET_TO_[b.to]; if (!toId) throw new Error('ปลายทาง "' + b.to + '" ไม่อยู่ใน 5 คลังที่ใช้');
       if (RET_RS_.indexOf(b.reason) < 0) throw new Error('Reason "' + b.reason + '" ไม่ถูกต้อง');
       if (b.strfst && OPEN_.indexOf(b.strfst) < 0) throw new Error((b.strf || '') + ' สถานะ ' + b.strfst + ' แก้ไม่ได้แล้ว');
-      /* 1. every serial must be at this customer now */
+      const from = retFrom_(b), cust = from[1] === RET_FROM_[1];
+      /* 1. every serial must be at this customer now (or in CPN1 when the return starts from CPN1) */
       const ok = {}, src = [];
       sns.forEach((sn, si) => {
         pg('เช็ค ' + sn + ' (' + (si + 1) + '/' + sns.length + ')', 0.3 * si / sns.length);
         if (hasSn_(b.done, sn)) return;
         try {
           const W = assetWhere_(sn);
-          if (W.wh !== RET_FROM_[1]) throw new Error('ตอนนี้อยู่ที่ ' + W.wh + ' ไม่ใช่ ASSET@Customer');
-          if (k_(W.circuit) !== k_(b.vpn)) throw new Error('Circuit Id ใน CRM คือ ' + (W.circuit || '-') + ' ไม่ใช่ ' + b.vpn);
+          if (W.wh !== from[1]) throw new Error('ตอนนี้อยู่ที่ ' + W.wh + ' ไม่ใช่ ' + from[1]);
+          if (cust && k_(W.circuit) !== k_(b.vpn)) throw new Error('Circuit Id ใน CRM คือ ' + (W.circuit || '-') + ' ไม่ใช่ ' + b.vpn);
           if (!W.wmId) throw new Error('อ่านรหัสของใน CRM ไม่ได้');
           ok[sn] = W.wmId; if (W.strfId && src.indexOf(W.strfId) < 0) src.push(W.strfId);
         } catch (e) { bad.push(sn + ': ' + e.message); }
       });
       const todo = Object.keys(ok);
-      if (!todo.length && !b.done.length) throw new Error('ไม่มีชิ้นไหนอยู่ที่ลูกค้านี้ ไม่เปิดใบ');
-      /* 2. WO: typed in the app, else from the STRF that took the items to the customer */
+      if (!todo.length && !b.done.length) throw new Error(cust ? 'ไม่มีชิ้นไหนอยู่ที่ลูกค้านี้ ไม่เปิดใบ' : 'ไม่มีชิ้นไหนอยู่ใน ' + from[1] + ' ไม่เปิดใบ');
+      /* 2. WO: typed in the app, else from the STRF that took the items to the customer. From CPN1 with no WO typed: a new STRF without a WO (Stock Transfers > Create) */
       let wo = String(b.wo || '').trim().toUpperCase();
-      if (!wo) { const f = []; src.forEach(s => { const w = retWo_(s); if (f.indexOf(w) < 0) f.push(w); }); if (f.length !== 1) throw new Error('ของในใบนี้มาจาก WO ' + f.length + ' ใบ (' + f.join(', ') + ') ไม่เดา ใส่เลข WO ในแอปเอง'); wo = f[0]; }
-      const woId = (wo.match(/-(\d+)$/) || [])[1]; if (!woId) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo);
-      if (crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
+      if (!wo && cust) { const f = []; src.forEach(s => { const w = retWo_(s); if (f.indexOf(w) < 0) f.push(w); }); if (f.length !== 1) throw new Error('ของในใบนี้มาจาก WO ' + f.length + ' ใบ (' + f.join(', ') + ') ไม่เดา ใส่เลข WO ในแอปเอง'); wo = f[0]; }
+      const woId = wo ? (wo.match(/-(\d+)$/) || [])[1] : ''; if (wo && !woId) throw new Error('เลข WO ไม่ถูกรูปแบบ: ' + wo);
+      if (wo && crm_(CRM_A + '/workorders/default/details?id=' + woId).indexOf(wo) < 0) throw new Error('เปิด ' + wo + ' ใน CRM ไม่เจอ');
       b.wo = wo;
       /* 3. STRF: this return's own, else our own open one for the same job, else a new one. Never touch someone else's. */
-      const fits = P => P.from === RET_FROM_[1] && P.to === b.to && P.wo === wo && P.by === me && OPEN_.indexOf(P.status) >= 0;
+      const fits = P => P.from === from[1] && P.to === b.to && (wo ? P.wo === wo : !P.wo) && P.by === me && OPEN_.indexOf(P.status) >= 0;
       let strf = null;
-      if (b.strfid) { const P = strfRead_(b.strfid); if (fits(P)) strf = { id: b.strfid, name: P.name }; else log.push(b.vpn + ': ใบ ' + b.strf + ' ไม่ตรงกับงานนี้แล้ว ไม่ใช้'); }
-      for (let n = 1; !strf && n <= 3; n++) strfList_(n).forEach(r => { if (strf || OPEN_.indexOf(r.cells[2]) < 0 || r.cells[3] !== RET_FROM_[1]) return; const P = strfRead_(r.id); if (fits(P)) strf = { id: r.id, name: P.name }; });
-      if (!strf) { strf = retCreate_(b, woId, toId); log.push(b.vpn + ': เปิดใบ ' + strf.name); } else log.push(b.vpn + ': ใช้ใบ ' + strf.name);
+      if (b.strfid) { const P = strfRead_(b.strfid); if (fits(P)) strf = { id: b.strfid, name: P.name }; else log.push(nm + ': ใบ ' + b.strf + ' ไม่ตรงกับงานนี้แล้ว ไม่ใช้'); }
+      /* no WO (from CPN1): always a new STRF, per AMORN 2026-12-14 */
+      for (let n = 1; wo && !strf && n <= 3; n++) strfList_(n).forEach(r => { if (strf || OPEN_.indexOf(r.cells[2]) < 0 || r.cells[3] !== from[1]) return; const P = strfRead_(r.id); if (fits(P)) strf = { id: r.id, name: P.name }; });
+      if (!strf) { strf = retCreate_(b, woId, toId); log.push(nm + ': เปิดใบ ' + strf.name); } else log.push(nm + ': ใช้ใบ ' + strf.name);
       b.strf = strf.name; b.strfid = strf.id; retSave_(b);
       /* 4. approve once, then the items */
       let P = strfRead_(strf.id);
@@ -467,10 +471,10 @@ function retRun_(id) {
       b.done = sns.filter(sn => hasSn_(P.sns, sn)); b.strfst = P.status;
       todo.filter(sn => !hasSn_(P.sns, sn) && !bad.some(x => x.indexOf(sn + ':') === 0)).forEach(sn => bad.push(sn + ': ไม่ขึ้นในใบ'));
       if (P.apv.some(x => /Super User/i.test(x))) bad.push('ผู้อนุมัติยังมี Super User: ' + P.apv.join(' / '));
-      log.push(b.vpn + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
+      log.push(nm + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
     } catch (e) { bad.unshift(e.message); }
     b.err = bad.join(' · ');
-    if (b.err) log.push('✗ ' + b.vpn + ': ' + b.err);
+    if (b.err) log.push('✗ ' + nm + ': ' + b.err);
     retSave_(b);
   });
   return { ok: true, log: log };

@@ -311,6 +311,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
    one return = one VPN customer = one STRF, saved to the sheet as action ret (sn = return id, note = JSON).
    It stays on this tab (to pack, ship and print the STRF) until a status check shows Approved in CRM. */
 const RET_TO=['BKK1-คลังกลางคู้บอน','BKK2-คลังย่อย Infrastructure','BKK3-คลัง NetworkPlanning1 (DCN)','BK1R-คลังกลางคู้บอน-Reuse','BK1L-คลังกลางคู้บอน-Scrap'];
+const RET_FROM=['ASSET@Customer','CPN1-คลังชุมพร'];/* source: customer (default) or CPN1 (AMORN 2026-12-14) */
 const RET_RS=['Install','Damage','Terminate','Unused','Maintenance','Change Solution'];
 let retBusy=false;
 let rd=LS.get('retDraft',{sns:[],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false});
@@ -327,7 +328,9 @@ function retView(v){
     <div class="cam" id="cam"><video id="v" playsinline muted></video><div class="frame" id="frame"></div><div class="line"></div><div class="cmsg" id="cmsg"></div></div>
     <form class="row" id="retman"><input class="grow" id="rman" placeholder="หรือพิมพ์/ยิง Serial แล้วกด Enter" autocomplete="off"><button type="submit">เพิ่ม</button></form>
     <div class="note">Serial ที่จะคืน (<span id="retn">0</span>)</div><div id="retsns"></div>
+    <div class="row"><label class="grow">คลังต้นทาง <select id="rfrom" style="width:100%">${RET_FROM.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label></div>
     <div class="row"><label class="grow">เลข VPN ลูกค้า <input id="rvpn" placeholder="เช่น VPN19160" style="width:100%"></label><label class="grow">WO (ถ้ารู้ ไม่ใส่ระบบหาเอง) <input id="rwo" placeholder="เช่น WO2608-231532" style="width:100%"></label></div>
+    <div class="note" id="rfromn"></div>
     <div class="row"><label class="grow">คืนไปที่คลัง <select id="rto" style="width:100%"><option value="">— เลือกคลัง —</option>${RET_TO.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label><label class="grow">Reason <select id="rrs" style="width:100%"><option value="">— เลือก Reason —</option>${RET_RS.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label></div>
     <div class="row"><label class="grow">อาการ / สาเหตุ <input id="rfault" placeholder="เช่น ติดแล้วดับ บูทไม่ขึ้น" style="width:100%"></label></div>
     <div class="row"><label class="grow">Description (ใส่ในใบ STRF) <textarea id="rdesc" rows="2" style="width:100%"></textarea></label></div>
@@ -337,19 +340,20 @@ function retView(v){
     $('#lens').onchange=async e=>{try{await camOpen(e.target.value);LS.set('lens',e.target.value)}catch(_){toast('เปิดเลนส์นี้ไม่ได้')}};
     $('#retman').onsubmit=e=>{e.preventDefault();const c=$('#rman').value.trim();$('#rman').value='';if(c){last='';retAdd(c)}};
     const bind=(id,f)=>{const el=$(id);el.value=rd[f]||'';el.oninput=el.onchange=()=>{rd[f]=el.value.trim();if(f==='fault'&&!rd.descEd){rd.desc=retDesc();$('#rdesc').value=rd.desc}rdSave()}};
-    bind('#rvpn','vpn');bind('#rwo','wo');bind('#rto','to');bind('#rrs','reason');bind('#rfault','fault');
+    if(!rd.from)rd.from=RET_FROM[0];bind('#rfrom','from');bind('#rvpn','vpn');bind('#rwo','wo');
+    const fromNote=()=>{$('#rfromn').textContent=rd.from===RET_FROM[1]?'ต้นทาง CPN1: เลข VPN ไม่ใส่ก็ได้ · ใส่ WO = เปิดใบใน WO นั้น · ไม่ใส่ WO = สร้างใบใหม่ (ไม่มี WO) · ระบบเช็คว่าของอยู่ใน CPN1 ก่อนใส่ในใบ':''};fromNote();$('#rfrom').addEventListener('change',fromNote);bind('#rto','to');bind('#rrs','reason');bind('#rfault','fault');
     if(!rd.descEd)rd.desc=retDesc();$('#rdesc').value=rd.desc;$('#rdesc').oninput=e=>{rd.desc=e.target.value;rd.descEd=true;rdSave()};
     retDraw()}
   const L=$('#retlist');if(!L)return;
   if(!Array.isArray(S.ret)){L.innerHTML='<div class="empty">ชีตยังไม่รองรับคืนของ ต้องวางโค้ด Code.gs ใหม่แล้ว Deploy ก่อน</div>';return}
   const l=S.ret.filter(b=>b.strfst!=='Approved').sort((a,b)=>String(b.time).localeCompare(String(a.time)));
-  L.innerHTML=l.length?l.map(b=>{const d=b.done||[];return`<div class="grp"><b>${b.strfid?`<a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(b.strfid)}" target="_blank" rel="noopener">${esc(b.strf)}</a>`:'ยังไม่ได้เปิดใบใน CRM'}</b><span class="pill p-cut">${esc(b.strfst||'รอเปิดใบ')}</span><span>${esc(b.vpn)} → ${esc(b.to)} · Reason ${esc(b.reason)} · ${(b.sns||[]).length} ชิ้น</span>
+  L.innerHTML=l.length?l.map(b=>{const d=b.done||[];return`<div class="grp"><b>${b.strfid?`<a href="${CRMHOME}/stockTransfers/default/details?id=${encodeURIComponent(b.strfid)}" target="_blank" rel="noopener">${esc(b.strf)}</a>`:'ยังไม่ได้เปิดใบใน CRM'}</b><span class="pill p-cut">${esc(b.strfst||'รอเปิดใบ')}</span><span>${esc(b.from||RET_FROM[0])}${b.vpn?' · '+esc(b.vpn):''} → ${esc(b.to)} · Reason ${esc(b.reason)} · ${(b.sns||[]).length} ชิ้น</span>
     <small>${esc([b.wo&&b.wo,'บันทึกโดย '+(b.by||'-'),(b.time||'').slice(0,10)].filter(Boolean).join(' · '))}</small><small style="flex:1 1 100%">${esc(b.desc||'')}</small>${b.err?`<small style="flex:1 1 100%;color:var(--bad);font-weight:bold">${esc(b.err)}</small>`:''}
     ${b.strfid?`<a href="${CRMHOME}/stockTransfers/default/print?id=${encodeURIComponent(b.strfid)}" target="_blank" rel="noopener" style="padding:8px 12px;border:1px solid var(--blue);color:var(--blue);border-radius:8px;text-decoration:none">พิมพ์ใบ</a>`:`<button data-r="cancel" data-id="${esc(b.id)}">ยกเลิกใบนี้</button>`}${!b.strfid||(b.done||[]).length<(b.sns||[]).length?`<button class="pri" data-r="run" data-id="${esc(b.id)}">${b.strfid?'ใส่ของที่ยังขาดใน CRM':'เปิดใบใน CRM'}</button>`:''}</div>
     <table class="stack"><thead><tr><th>Serial</th><th>ในใบ STRF</th></tr></thead><tbody>${(b.sns||[]).map(x=>`<tr><td class="sn">${esc(x)}</td><td>${d.some(y=>k(y)===k(x))?'✓ ใส่แล้ว':'-'}</td></tr>`).join('')}</tbody></table>`}).join(''):'<div class="empty">ไม่มีใบคืนที่รออยู่</div>'}
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-r]');if(!b)return;const r=b.dataset.r;
   if(r==='del'){rd.sns=rd.sns.filter(x=>x!==b.dataset.c);rdSave();retDraw();return}
-  if(r==='clear'){rd={sns:[],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();return}
+  if(r==='clear'){rd={sns:[],from:RET_FROM[0],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();return}
   if(r==='cancel'){const x=(S.ret||[]).find(y=>y.id===b.dataset.id);if(!x||x.strfid)return;if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='กดอีกครั้งเพื่อยืนยันยกเลิก';setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent='ยกเลิกใบนี้'}},6000);return}act(x.id,'ret','');toast('ยกเลิกแล้ว');return}
   if(r==='run'||r==='sync'){if(retBusy)return;retBusy=true;const all=document.querySelectorAll('button[data-r="run"],button[data-r="sync"]');all.forEach(x=>x.disabled=true);const t=b.textContent;b.textContent='กำลังทำใน CRM… (อาจใช้ 1-2 นาที)';
     const lg=$('#retlog');if(lg)lg.innerHTML='';const stop=progStart(r==='run'?'เปิดใบคืนของใน CRM':'เช็คสถานะใบคืน');
@@ -357,10 +361,11 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-r]')
       .catch(err=>{if(lg)lg.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`})
       .finally(()=>{stop();$('#crmlog').innerHTML='';retBusy=false;all.forEach(x=>{x.disabled=false});b.textContent=t;load()});return}
   if(r==='save'){const vpn=rd.vpn.toUpperCase().replace(/\s+/g,''),wo=rd.wo.toUpperCase().replace(/\s+/g,'');
-    if(!rd.sns.length){toast('ยังไม่มี Serial');return}if(!/^VPN\w+$/.test(vpn)){toast('ใส่เลข VPN ให้ถูก เช่น VPN19160');return}if(wo&&!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}
+    const from=RET_FROM.includes(rd.from)?rd.from:RET_FROM[0];
+    if(!rd.sns.length){toast('ยังไม่มี Serial');return}if((from===RET_FROM[0]||vpn)&&!/^VPN\w+$/.test(vpn)){toast('ใส่เลข VPN ให้ถูก เช่น VPN19160');return}if(wo&&!/^WO\w*-\d+$/.test(wo)){toast('เลข WO ไม่ถูกรูปแบบ');return}
     if(!rd.to){toast('เลือกคลังปลายทางก่อน');return}if(!rd.reason){toast('เลือก Reason ก่อน');return}if(!String(rd.desc||'').trim()){toast('ใส่ Description ก่อน');return}
-    const x={id:'RET-'+Date.now().toString(36).toUpperCase(),vpn,wo,to:rd.to,reason:rd.reason,fault:rd.fault,desc:rd.desc.trim(),sns:[...rd.sns],done:[],by:cfg.name||'',time:new Date().toISOString()};
-    act(x.id,'ret',JSON.stringify(x));rd={sns:[],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();toast('บันทึกคืนของแล้ว '+x.sns.length+' ชิ้น');return}});
+    const x={id:'RET-'+Date.now().toString(36).toUpperCase(),from,vpn,wo,to:rd.to,reason:rd.reason,fault:rd.fault,desc:rd.desc.trim(),sns:[...rd.sns],done:[],by:cfg.name||'',time:new Date().toISOString()};
+    act(x.id,'ret',JSON.stringify(x));rd={sns:[],from:RET_FROM[0],vpn:'',wo:'',to:'',reason:'',fault:'',desc:'',descEd:false};rdSave();$('#view').innerHTML='';render();toast('บันทึกคืนของแล้ว '+x.sns.length+' ชิ้น');return}});
 
 /* ---------- ติดตั้งลูกค้า (install at a customer): field scans SNs + VPN, one press opens the STRF in CRM (CPN1 -> ASSET@Customer) ---------- */
 let instBusy=false,idr=LS.get('instDraft',{sns:[],vpn:'',wo:''});
