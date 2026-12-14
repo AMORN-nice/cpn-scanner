@@ -837,9 +837,30 @@ function cutRun_(only) {
 }
 
 
+/* ค้นหาเลข WO (read-only, AMORN 2026-12-14): the WO's details + its STRF / REQ / RET docs (no serials).
+   Rows are read from the WO page's related boxes; each box pages 10 rows (pager link ..._page=N), so later pages are read too. */
+function woFind_(wo) {
+  const id = woId_(wo), h = crm_(CRM_A + '/workorders/default/details?id=' + id);
+  if (h.indexOf(wo) < 0) return { ok: true, sn: wo, found: false };
+  const c = n => cell_(h, n).text, docs = [], seen = {};
+  const take = (html, re, kind) => html.split(/<tr[\s>]/).slice(1).forEach(r => {
+    const m = r.match(re); if (!m || seen[kind + m[1]]) return; seen[kind + m[1]] = 1;
+    const name = txt_(m[2]), t = tds_(r).map(txt_).filter(x => x && x !== name);
+    docs.push({ k: kind === 'S' ? 'STRF' : /^RET/i.test(name) ? 'RET' : 'REQ', id: m[1], name: name, info: t.join(' · ') });
+  });
+  [[/stockTransfers\/default\/details\?id=(\d+)[^>]*>\s*(STRF[^<\s]+)\s*</, 'S', 'StockTransfer_page'], [/materialsControls\/default\/details\?id=(\d+)[^>]*>\s*((?:REQ|RET)[^<\s]+)\s*</, 'M', 'MaterialsControl_page']].forEach(([re, kind, pk]) => {
+    take(h, re, kind);
+    const pre = new RegExp('href="([^"]*' + pk + '=(\\d+)[^"]*)"', 'g'); let m, link = '', last = 1;
+    while ((m = pre.exec(h))) if (+m[2] > last) { last = +m[2]; link = m[1]; }
+    if (link) for (let pg = 2; pg <= Math.min(last, 20); pg++) take(crm_(link.replace(/&amp;/g, '&').replace(/^https?:\/\/[^/]+/, '').replace(new RegExp(pk + '=\\d+'), pk + '=' + pg)), re, kind);
+  });
+  return { ok: true, sn: wo, found: true, isWo: true, wo: { id: id, name: wo, status: c('Status'), cat: c('Category'), so: c('Service Order'), customer: c('Customer'), desc: c('Description').slice(0, 600), docs: docs } };
+}
+
 /* ค้นหา SN (read-only): where it is now (Active row), its movement rows, and the STRF that put it there */
 function crmFind_(sn) {
   if (!sn) throw new Error('ไม่มี Serial');
+  if (/^WO\d{4}-\d+$/i.test(sn)) return woFind_(sn.toUpperCase()); /* search by WO number (AMORN 2026-12-14) */
   if (/^STRF-\d{6}-\d+$/i.test(sn)) { /* search by STRF number (AMORN 2026-12-12): the STRF and its item list */
     const id = strfIdByName_(sn.toUpperCase()); if (!id) return { ok: true, sn: sn, found: false };
     const P = strfRead_(id);
