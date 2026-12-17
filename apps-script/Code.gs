@@ -254,7 +254,11 @@ function rawReq_(path, opt) {
   for (let hop = 0; hop < 6; hop++) {
     const o = { method: method, followRedirects: false, muteHttpExceptions: true, headers: { Cookie: cookieHeader_(j), Referer: opt.referer || (payload != null ? url : crmBase_() + CRM_A + '/'), 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36' } };
     if (payload != null) { o.payload = payload; o.contentType = 'application/x-www-form-urlencoded; charset=UTF-8'; }
-    resp = UrlFetchApp.fetch(url, o);
+    /* Google sometimes cannot reach the CRM for a moment ("Address unavailable", AMORN 2026-12-17): wait and try again; only GET, so nothing is saved twice */
+    for (let t = 0; ; t++) {
+      try { resp = UrlFetchApp.fetch(url, o); break; }
+      catch (e) { if (method !== 'get' || t >= 3 || !/Address unavailable|timed? ?out|DNS|Connection (reset|refused)|Exception: Bandwidth/i.test(String(e && e.message || e))) throw e; Utilities.sleep(1500 * (t + 1)); }
+    }
     takeCookies_(j, resp);
     const code = resp.getResponseCode(), loc = resp.getHeaders()['Location'] || resp.getHeaders()['location'];
     if (code >= 300 && code < 400 && loc) { url = /^https?:/.test(loc) ? loc : crmBase_() + (loc[0] === '/' ? '' : '/') + loc; method = 'get'; payload = null; continue; }
