@@ -91,7 +91,7 @@ const missing=i=>st(i).st==='missing'&&!st(i).fixed;const fixed=i=>!!st(i).fixed
 /* "นำออก" hides an item from ตัดตามงาน only (old stock still in the warehouse); it comes back when its status changes */
 const hsig=i=>'h:'+(st(i).st||'')+'|'+(st(i).cut?1:0),hid=i=>!!st(i).hide&&st(i).hide===hsig(i);
 const needCut=i=>missing(i)&&i.res==='ติดตั้ง'&&!st(i).cut&&!st(i).nojob;
-const isLost=i=>missing(i)&&!st(i).cut&&(i.res!=='ติดตั้ง'||st(i).nojob);
+const isLost=i=>missing(i)&&!st(i).cut&&!crmOut(i)&&(i.res!=='ติดตั้ง'||st(i).nojob);
 
 /* ---------- server ---------- */
 async function api(body){const r=await fetch(cfg.url,{method:'POST',body:JSON.stringify({pin:cfg.pin,by:cfg.name||'',...body})});const j=await r.json();if(j.error)throw j.error;return j}
@@ -171,12 +171,14 @@ const xRes=sn=>{const r=xchk[k(sn)];if(!r)return'<span class="note">ยังไ
 
 /* ---------- views ---------- */
 /* AMORN 2026-12-12: every item sits in exactly one box, so the 6 boxes add up to the total and match the count list */
-const part=i=>fixed(i)?'fixed':st(i).cut?'cut':cur(i)==='found'?'found':missing(i)?(i.res==='ติดตั้ง'&&!st(i).nojob?'needcut':'lost'):'none';
-function tally(){const T=S.items.length,c={none:0,found:0,fixed:0,cut:0,needcut:0,lost:0};for(const i of S.items)c[part(i)]++;const done=T-c.none,pc=T?Math.round(done/T*100):0;
+/* cut outside the app (AMORN 2026-12-17): the CRM check says its latest row is no longer in CPN1 */
+const crmOut=i=>!!i.crm_wh&&!/^CPN1/.test(i.crm_wh);
+const part=i=>fixed(i)?'fixed':st(i).cut?'cut':crmOut(i)?'crm':cur(i)==='found'?'found':missing(i)?(i.res==='ติดตั้ง'&&!st(i).nojob?'needcut':'lost'):'none';
+function tally(){const T=S.items.length,c={none:0,found:0,fixed:0,cut:0,crm:0,needcut:0,lost:0};for(const i of S.items)c[part(i)]++;const done=T-c.none,pc=T?Math.round(done/T*100):0;
   $('#tally').innerHTML=`<div class="tp"><div class="row" style="margin:0;justify-content:space-between"><b>ตรวจแล้ว ${done}/${T} ชิ้น</b><span class="note">${pc}%</span></div><div class="bar"><i style="width:${pc}%"></i></div>
-    <div class="chips">${[['all','ทั้งหมด',T],['none','ยังไม่ตรวจ',c.none],['found','พบ',c.found],['fixed','ของติดคลัง',c.fixed],['cut','ตัดออกแล้ว',c.cut],['needcut','รอตัดตามงาน',c.needcut],['lost','หาไม่เจอ',c.lost]].map(([k,a,n])=>`<button data-cf="${k}"${filt.s===k?' class="pri"':''}>${a} ${n}</button>`).join('')}</div></div>`}
+    <div class="chips">${[['all','ทั้งหมด',T],['none','ยังไม่ตรวจ',c.none],['found','พบ',c.found],['fixed','ของติดคลัง',c.fixed],['cut','ตัดออกแล้ว',c.cut],['crm','ตัดใน CRM',c.crm],['needcut','รอตัดตามงาน',c.needcut],['lost','หาไม่เจอ',c.lost]].map(([k,a,n])=>`<button data-cf="${k}"${filt.s===k?' class="pri"':''}>${a} ${n}</button>`).join('')}</div></div>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-cf]');if(!b)return;filt.s=b.dataset.cf;render()});
-function pill(i){const s=st(i);if(s.fixed)return'<span class="pill p-found">ของติดคลัง</span>';if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
+function pill(i){const s=st(i);if(s.fixed)return'<span class="pill p-found">ของติดคลัง</span>';if(s.cut)return`<span class="pill p-cut">ตัดแล้ว${s.cutstrf?' '+esc(s.cutstrf):''}</span>`;if(s.cutreq)return'<span class="pill p-cut">รอระบบตัด</span>';if(crmOut(i))return`<span class="pill p-cut">ตัดใน CRM · ${esc(i.crm_wh)}</span>`;const c=cur(i);if(c!=='none')return`<span class="pill p-${c}">${c==='found'?'พบ':'ไม่พบ'}</span>`;const o=old(i);return o?`<span class="pill p-old">${o.st==='found'?'พบ':'ไม่พบ'} รอบ ${esc(o.round)}</span>`:'<span class="pill p-none">ยังไม่ตรวจ</span>'}
 function btns(i,mode){const sn=esc(i.sn);
   if(mode==='count'){if(fixed(i))return`<button data-a="unfixed" data-sn="${sn}">เอาออกจากของติดคลัง</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>`;return`<button class="okb" data-a="found" data-sn="${sn}">พบ</button><button class="badb" data-a="missing" data-sn="${sn}">ไม่พบ</button><button data-a="lookup" data-sn="${sn}">${SV(IC.find)}ค้นหา</button>${cur(i)==='found'&&!st(i).cut?`<button data-a="fixed" data-sn="${sn}">ของติดคลัง</button>`:''}`}
   if(mode==='cut')return`<button class="cutb" data-a="cut" data-sn="${sn}">ตัดแล้ว</button><button data-a="nojob" data-sn="${sn}">ไม่มีงานให้ตัด</button><button class="okb" data-a="found" data-sn="${sn}">เจอแล้ว</button><button data-a="hide" data-sn="${sn}">นำออก</button>`;
@@ -258,7 +260,7 @@ function render(){sync();tally();const tab=(location.hash||'#count').slice(1);na
     lists.lost=S.items.filter(isLost);$('#lostb').innerHTML=filt.s==='lost'?`<p class="help">ไม่พบ และไม่มีงานให้ตัด (Spare / ไม่มั่นใจ / กดไม่มีงานให้ตัด)</p><div class="row"><button data-x="lost">คัดลอกไปวางใน Excel</button></div>`:'';
     /* 3 sections (found incl. cut / missing / not checked yet), each grouped by item name; sections and groups open/close and stay that way */
     const sec=i=>{const p=part(i);return p==='needcut'||p==='lost'?'missing':p},op=kk=>q?true:cntOpen[kk]!=null?cntOpen[kk]:kk==='s:none';
-    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบ'],['cut','ตัดออกแล้ว'],['missing','ไม่พบ (รอตัดตามงาน + หาไม่เจอ)'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
+    $('#list').innerHTML=!loaded?'<div class="empty">กำลังโหลดจากชีต…</div>':l.length?[['found','พบ'],['cut','ตัดออกแล้ว'],['crm','ตัดใน CRM (นอกแอป)'],['missing','ไม่พบ (รอตัดตามงาน + หาไม่เจอ)'],['none','ยังไม่ได้ตรวจ'],['fixed','ของติดคลัง (ไม่ต้องนับ)']].map(([s,t])=>{const a=l.filter(i=>sec(i)===s);if(!a.length)return'';
       const g={};for(const i of a)(g[i.name]=g[i.name]||[]).push(i);
       return`<details class="sec" data-k="s:${s}"${op('s:'+s)?' open':''}><summary>${t} <span>${a.length} ชิ้น</span></summary>${Object.entries(g).map(([n,b])=>{const kk='g:'+s+'|'+n;return`<details class="gd" data-k="${esc(kk)}"${op(kk)?' open':''}><summary class="grp"><b>${esc(n)}</b><span>${b.length} ชิ้น</span></summary>${table(b,'count')}</details>`}).join('')}</details>`}).join(''):'<div class="empty">ไม่มีรายการ</div>';
     return}
