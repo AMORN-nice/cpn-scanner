@@ -468,7 +468,7 @@ function retRun_(id, okc) {
           if (W.wh !== from[1]) throw new Error('ตอนนี้อยู่ที่ ' + W.wh + ' ไม่ใช่ ' + from[1]);
           if (!W.wmId) throw new Error('อ่านรหัสของใน CRM ไม่ได้');
           /* at the customer but CRM ties it to another circuit: allowed only after the person confirms it in the app */
-          if (cust && k_(W.circuit) !== k_(b.vpn) && !(b.okCircuit || []).some(x => k_(x) === k_(sn))) { mis.push({ sn: sn, circuit: W.circuit || '-', strfId: W.strfId || '' }); return; }
+          if (cust && b.vpn && k_(W.circuit) !== k_(b.vpn) && !(b.okCircuit || []).some(x => k_(x) === k_(sn))) { mis.push({ sn: sn, circuit: W.circuit || '-', strfId: W.strfId || '' }); return; }
           ok[sn] = W.wmId; if (W.strfId && src.indexOf(W.strfId) < 0) src.push(W.strfId);
         } catch (e) { bad.push(sn + ': ' + e.message); }
       });
@@ -563,12 +563,13 @@ function instRun_(id) {
   if (!list.length) return { ok: true, log: ['ไม่มีงานที่รอ'] };
   const log = [], me = crmMe_();
   list.forEach((b0, bi) => {
-    const pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + b0.vpn + ' · ' + t, (bi + f) / list.length);
+    const pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + (b0.vpn || b0.wo) + ' · ' + t, (bi + f) / list.length);
     const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [], bad = [];
     b.done = b.done || []; b.err = '';
     let extra = [];
     try {
-      if (!/^VPN\w+$/i.test(b.vpn || '')) throw new Error('ไม่มีเลข VPN');
+      /* some customers have no VPN circuit (AMORN 2026-12-17): any circuit id / name is fine, or only a WO */
+      if (!String(b.vpn || '').trim() && !String(b.wo || '').trim()) throw new Error('ไม่มีเลขวงจรลูกค้า และไม่มี WO');
       if (b.strfst && OPEN_.indexOf(b.strfst) < 0) throw new Error((b.strf || '') + ' สถานะ ' + b.strfst + ' แก้ไม่ได้แล้ว');
       /* 1. every serial must be in CPN1 now */
       const ok = {};
@@ -595,8 +596,8 @@ function instRun_(id) {
       let strf = null;
       if (b.strfid) { const P = strfRead_(b.strfid); if (fits(P)) strf = { id: b.strfid, name: P.name }; }
       for (let n = 1; !strf && n <= 3; n++) strfList_(n).forEach(r => { if (strf || OPEN_.indexOf(r.cells[2]) < 0 || r.cells[3] !== CPN1_[1]) return; const P = strfRead_(r.id); if (fits(P)) strf = { id: r.id, name: P.name }; });
-      if (!strf) { strf = strfCreate_({ wo: wo, woId: woId, from: CPN1_, to: TO_CUST_, desc: 'ติดตั้งปลายทาง', apv: CUT_APV_, addr: true }); log.push(b.vpn + ': เปิดใบ ' + strf.name + ' ใน ' + wo); }
-      else log.push(b.vpn + ': ใช้ใบ ' + strf.name + ' ใน ' + wo);
+      if (!strf) { strf = strfCreate_({ wo: wo, woId: woId, from: CPN1_, to: TO_CUST_, desc: 'ติดตั้งปลายทาง', apv: CUT_APV_, addr: true }); log.push((b.vpn || b.wo) + ': เปิดใบ ' + strf.name + ' ใน ' + wo); }
+      else log.push((b.vpn || b.wo) + ': ใช้ใบ ' + strf.name + ' ใน ' + wo);
       b.strf = strf.name; b.strfid = strf.id; instSave_(b);
       /* 4. approve once, then items (Install, 1, 1) */
       let P = strfRead_(strf.id);
@@ -610,11 +611,11 @@ function instRun_(id) {
       /* the count/cut tabs see these as cut */
       const t = new Date().toISOString();
       b.done.forEach(sn => ['cut', 'cutstrf', 'strfid', 'cutwo', 'strfst', 'cutreq'].forEach(a => extra.push({ sn: sn, action: a, note: { cut: '', cutstrf: strf.name, strfid: strf.id, cutwo: wo, strfst: P.status, cutreq: '' }[a], by: sysBy_('ระบบติดตั้ง'), time: t })));
-      log.push(b.vpn + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
+      log.push((b.vpn || b.wo) + ' → ' + strf.name + ': ใส่ของแล้ว ' + b.done.length + '/' + sns.length);
       apvNote_('S', strf.id);
     } catch (e) { bad.unshift(e.message); }
     b.err = bad.join(' · ');
-    if (b.err) log.push('✗ ' + b.vpn + ': ' + b.err);
+    if (b.err) log.push('✗ ' + (b.vpn || b.wo) + ': ' + b.err);
     instSave_(b, extra);
   });
   return { ok: true, log: log };
