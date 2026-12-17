@@ -227,10 +227,12 @@ function enrich_(items) {
 const CRM_A = '/app/index.php';
 /* Approve page: each approver keeps their own CRM login + their own PIN in Script Properties
    (CRM_USER_CW / CRM_PASS_CW / APV_PIN_CW = ชาญวิทย์, ..._ST = สุรเทพ); requests then run as that person */
-const APV_WHO_ = { CW: 'ชาญวิทย์', ST: 'สุรเทพ' };
+const APV_WHO_ = { CW: 'ชาญวิทย์', ST: 'สุรเทพ', AP: 'อภิสิทธิ์' };
 function apvAcc_(b) {
   const w = String(b.who || ''), pin = PropertiesService.getScriptProperties().getProperty('APV_PIN_' + w);
   if (!APV_WHO_[w]) throw new Error('ไม่รู้จักผู้อนุมัติ');
+  /* อภิสิทธิ์ = the sheet's own CRM account: no PIN, no own login (AMORN 2026-12-17) */
+  if (w === 'AP') { ACC_ = ''; return w; }
   if (!pin || String(b.apin || '') !== pin) throw new Error('PIN ผู้อนุมัติไม่ถูก');
   ACC_ = '_' + w;
   return w;
@@ -1365,9 +1367,11 @@ function cabJob_(b, me, pg, log, tag) {
    The queue lives in the sheet (CRM is slow). Only ชาญวิทย์'s "ดึงใบใหม่" searches CRM: docs whose Owner is him (Owner = whoever's turn it is).
    สุรเทพ's list = docs from that list whose next turn is his. Pressing a button re-reads that one doc first: if it is no longer
    waiting for this person (done in CRM already) it is skipped and the sheet is updated. Runs as the approver's own CRM login. */
-const APV_ID_ = { CW: 179, ST: 166 };
+const APV_ID_ = { CW: 179, ST: 166, AP: 1397 };
 const APV_MOD_ = { S: ['stockTransfers', 'StockTransfersSearchForm', 'StockTransfer_page'], M: ['materialsControls', 'MaterialsControlsSearchForm', 'MaterialsControl_page'] };
-const apvWhoOf_ = owner => /ชาญวิทย์/.test(owner) ? 'CW' : /สุรเทพ/.test(owner) ? 'ST' : '';
+const apvWhoOf_ = owner => /ชาญวิทย์/.test(owner) ? 'CW' : /สุรเทพ/.test(owner) ? 'ST' : /อภิสิทธิ์/.test(owner) ? 'AP' : '';
+/* a doc waits for someone while Pending..., or Rejected (refused back to อภิสิทธิ์, who approves it again or refuses it; AMORN 2026-12-17) */
+const apvWait_ = st => /^(Pending|Rejected)/i.test(st || '');
 function apvRead_(m, id) {
   const mod = APV_MOD_[m][0], h = crm_(CRM_A + '/' + mod + '/default/details?id=' + id), c = n => cell_(h, n).text;
   const owner = ((txt_(h).match(/\|\s*Owner\s+(.+?)\s*\|/) || [])[1] || '').trim(), name = c('Name');
@@ -1386,12 +1390,12 @@ function apvRead_(m, id) {
   return d;
 }
 /* sheet row for a doc: kept while it waits for ชาญวิทย์ or สุรเทพ, removed otherwise */
-const apvEntry_ = d => ({ sn: d.k, action: 'apq', note: d.w && /^Pending/i.test(d.status) ? JSON.stringify(Object.assign({}, d, { canA: undefined, canR: undefined })) : '', by: sysBy_('ระบบอนุมัติ'), time: new Date().toISOString() });
+const apvEntry_ = d => ({ sn: d.k, action: 'apq', note: d.w && apvWait_(d.status) ? JSON.stringify(Object.assign({}, d, { canA: undefined, canR: undefined })) : '', by: sysBy_('ระบบอนุมัติ'), time: new Date().toISOString() });
 /* a doc the app just made and that now waits for ชาญวิทย์ / สุรเทพ goes straight into their อนุมัติใบงาน list (AMORN 2026-12-14).
    Read-only; a failure here never stops the job. */
 function apvNote_(m, id) { try { if (id) logLocked_([apvEntry_(apvRead_(m, id))]); } catch (e) {} }
 function apvPull_(w) {
-  if (w !== 'CW') return { ok: true, log: ['รายการของพี่สุรเทพมาจากใบที่พี่ชาญวิทย์ดึงไว้ ไม่ต้องดึงเอง'] };
+  if (w === 'ST') return { ok: true, log: ['รายการของพี่สุรเทพมาจากใบที่พี่ชาญวิทย์ดึงไว้ ไม่ต้องดึงเอง'] };
   const known = {}; (state_().apq || []).forEach(d => known[d.k] = d);
   const out = [], log = []; let added = 0, same = 0;
   Object.keys(APV_MOD_).forEach(m => {
@@ -1409,7 +1413,7 @@ function apvPull_(w) {
         if (n * 10 >= total) break;
       }
     } finally { crm_(CRM_A + '/' + mod + '/default/list?clearingSearch=1'); }
-    const wait = rows.filter(r => /^Pending/i.test(r.c[2] || ''));
+    const wait = rows.filter(r => apvWait_(r.c[2]));
     wait.forEach((r, i) => {
       if (late_()) return;
       const k = m + r.id;

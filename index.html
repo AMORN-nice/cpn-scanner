@@ -534,15 +534,16 @@ function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4
 /* ---------- อนุมัติใบงาน: ชาญวิทย์ / สุรเทพ Approve or Refuse STRF / REQ / RET (AMORN 2026-12-13) ----------
    Log in = pick the name + that person's PIN (kept only in memory, asked again each time). The list comes from the sheet;
    only ชาญวิทย์'s "ดึงใบใหม่" goes to CRM. Each press re-checks that one doc in CRM first and skips it if it was already done there. */
-const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false,f:''};
+const APVN={CW:'ชาญวิทย์',ST:'สุรเทพ',AP:'อภิสิทธิ์'};let apv={who:'',pin:'',pick:'',sel:new Set(),busy:false,f:''};
 const apvMod=d=>d.m==='S'?'stockTransfers':'materialsControls';
 /* newest first (AMORN 2026-12-14): month from the doc name (STRF-202612-… / REQ2612-…), then the CRM id */
 function apvYm(d){const m=String(d.name||'').match(/^[A-Z]+-?(\d{4,6})-/);if(!m)return 0;const x=m[1];return +(x.length===4?'20'+x:x)}
 function aprView(v){
   if(!apv.pin&&document.activeElement&&/^ap(in|who)$/.test(document.activeElement.id)&&$('#apf'))return;/* don't wipe a PIN being typed on the 30 s refresh */
   if(!apv.pin){v.innerHTML=`<p class="help">หน้าสำหรับผู้อนุมัติ เลือกชื่อแล้วใส่ PIN ของตัวเอง (ต้องใส่ทุกครั้งที่เปิดหน้านี้)</p>
-    <form id="apf"><div class="row"><select class="grow" id="apwho"><option value="">เลือกชื่อ</option>${Object.entries(APVN).map(([w,n])=>`<option value="${w}"${apv.pick===w?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
-    <div class="row"><input class="grow" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="pri">เข้าใช้</button></div></form>`;
+    <form id="apf"><div class="row"><select class="grow" id="apwho"><option value="">เลือกชื่อ</option>${Object.entries(APVN).filter(([w])=>w!=='AP').map(([w,n])=>`<option value="${w}"${apv.pick===w?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="row"><input class="grow" id="apin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN"><button class="pri">เข้าใช้</button></div></form>
+    <div class="row"><button data-ap="asap">เข้าเป็นอภิสิทธิ์ (ไม่ต้องใส่ PIN)</button><span class="note">ดูใบที่ถูก Refuse กลับมา / รออภิสิทธิ์</span></div>`;
     $('#apwho').onchange=e=>{apv.pick=e.target.value};
     $('#apf').onsubmit=async e=>{e.preventDefault();apv.pick=$('#apwho').value;const pin=$('#apin').value.trim();if(!apv.pick){toast('เลือกชื่อก่อน');return}if(!pin)return;try{await api({action:'crm_apv_login',who:apv.pick,apin:pin});apv.who=apv.pick;apv.pin=pin;apv.sel.clear();render()}catch(err){toast(String(err))}};
     return}
@@ -550,7 +551,7 @@ function aprView(v){
   for(const k of [...apv.sel])if(!L.some(d=>d.k===k))apv.sel.delete(k);
   const n=apv.sel.size,open=new Set([...v.querySelectorAll('details[data-apk][open]')].map(x=>x.dataset.apk));
   v.innerHTML=`<div class="row"><b class="grow">เข้าใช้เป็น ${esc(APVN[apv.who])}</b><button data-ap="out">ออก</button></div>
-    ${apv.who==='CW'?`<div class="row"><button class="pri" data-ap="pull"${apv.busy?' disabled':''}>ดึงใบใหม่จาก CRM</button><span class="note">ดึงเฉพาะใบที่รอพี่ชาญวิทย์ (STRF / REQ / RET)</span></div>`:'<p class="help">ใบที่พี่ชาญวิทย์กดผ่านแล้ว และถึงคิวพี่สุรเทพ</p>'}
+    ${apv.who!=='ST'?`<div class="row"><button class="pri" data-ap="pull"${apv.busy?' disabled':''}>ดึงใบใหม่จาก CRM</button><span class="note">ดึงเฉพาะใบที่รอ${apv.who==='CW'?'พี่ชาญวิทย์':'อภิสิทธิ์ (ถูก Refuse กลับมา / Pending ที่ค้างอยู่)'} (STRF / REQ / RET)</span></div>`:'<p class="help">ใบที่พี่ชาญวิทย์กดผ่านแล้ว และถึงคิวพี่สุรเทพ</p>'}
     <div class="row">${['STRF','REQ','RET'].map(t=>`<button data-ap="f" data-t="${t}"${apv.f===t?' class="pri"':''}>${t} (${L0.filter(d=>d.t===t).length})</button>`).join('')}</div>
     ${L.length?`<label class="row" style="gap:6px"><input type="checkbox" data-ap="all"${n&&n===L.length?' checked':''} style="min-height:0;width:22px;height:22px"> เลือกทั้งหมด (${L.length} ใบ)</label>
     <div class="row"><button class="okb" data-ap="many" data-act="approve"${n&&!apv.busy?'':' disabled'}>Approve ที่เลือก (${n})</button><button class="badb" data-ap="many" data-act="refuse"${n&&!apv.busy?'':' disabled'}>Refuse ที่เลือก (${n})</button></div>`+
@@ -558,7 +559,7 @@ function aprView(v){
       <b class="grow"><a href="${CRMHOME}/${apvMod(d)}/default/details?id=${encodeURIComponent(d.id)}" target="_blank" rel="noopener">${esc(d.name)}</a></b><span class="pill p-cut">${esc(d.t)}</span><span class="pill p-none">${esc(d.status)}</span></div>
       <div class="note">${esc([d.from&&d.to?d.from+' → '+d.to:d.from||d.to,d.wo&&'WO '+d.wo,d.site&&'Site '+d.site,d.by&&(d.m==='S'?'ผู้ขอ ':'Supervisor ')+d.by].filter(Boolean).join(' · '))}</div>${d.desc?`<div class="note">${esc(d.desc)}</div>`:''}
       <details data-apk="${esc(d.k)}"${open.has(d.k)?' open':''}><summary>รายการของในใบ (${(d.items||[]).length})</summary><table class="stack"><thead><tr><th>ชื่อ</th><th>จำนวน</th><th>Serial / Drum</th></tr></thead><tbody>${(d.items||[]).map(t=>`<tr><td>${esc(t.n)}</td><td>${esc(t.q)}</td><td>${esc(t.s)}</td></tr>`).join('')}</tbody></table></details>
-      <div class="row" style="margin:6px 0 0"><button class="okb" data-ap="do1" data-act="approve" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Approve</button><button class="badb" data-ap="do1" data-act="refuse" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Refuse</button></div></div>`).join(''):`<div class="empty">ไม่มีใบที่รอ${esc(APVN[apv.who])}${apv.who==='CW'?' (กดดึงใบใหม่จาก CRM)':''}</div>`}`}
+      <div class="row" style="margin:6px 0 0"><button class="okb" data-ap="do1" data-act="approve" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Approve</button><button class="badb" data-ap="do1" data-act="refuse" data-k="${esc(d.k)}"${apv.busy?' disabled':''}>Refuse</button></div></div>`).join(''):`<div class="empty">ไม่มีใบที่รอ${esc(APVN[apv.who])}${apv.who!=='ST'?' (กดดึงใบใหม่จาก CRM)':''}</div>`}`}
 async function apvRun(keys,act,many){if(crmBusy||apv.busy){toast('กำลังทำงานอื่นใน CRM อยู่ รอสักครู่');return}
   const names=keys.map(k=>((S.apq||[]).find(d=>d.k===k)||{}).name||k);
   if(!confirm((act==='refuse'?'Refuse ':'Approve ')+keys.length+' ใบ?'+(many&&act==='approve'?'\n(ใบที่ไม่มีของจะข้ามไป)':'')+'\n'+names.join('\n')))return;
@@ -568,7 +569,8 @@ async function apvRun(keys,act,many){if(crmBusy||apv.busy){toast('กำลั�
 document.addEventListener('click',e=>{const b=e.target.closest('[data-ap]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.ap;
   if(a==='f'){apv.f=apv.f===b.dataset.t?'':b.dataset.t;apv.sel.clear();render();return}/* press again = show all */
   if(a==='out'){apv.who='';apv.pin='';apv.pick='';apv.sel.clear();render();return}
-  if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอพี่ชาญวิทย์','ดึงใบเสร็จแล้ว');return}
+  if(a==='asap'){apv.who='AP';apv.pin='-';apv.pick='';apv.sel.clear();render();return}/* อภิสิทธิ์: no PIN (AMORN 2026-12-17) */
+  if(a==='pull'){crmRun({action:'crm_apv_pull',who:apv.who,apin:apv.pin},'ดึงใบที่รอ'+APVN[apv.who],'ดึงใบเสร็จแล้ว');return}
   if(a==='do1'){apvRun([b.dataset.k],b.dataset.act);return}
   if(a==='many'){apvRun([...apv.sel],b.dataset.act,true);return}});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.ap)return;
