@@ -71,7 +71,7 @@ function doPost(e) {
       if (b.action === 'crm_apv_do') return out_(apvDo_(apvAcc_(b), String(b.k || ''), b.act === 'refuse' ? 'refuse' : 'approve', !!b.skipEmpty));
       if (b.action === 'crm_apv_peek') { apvAcc_(b); const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
       if (b.action === 'crm_peek') { const h = crm_(CRM_A + '/' + String(b.path || '').replace(/^\/+/, '').replace(/^app\/index\.php\//, '')); const f = String(b.find || ''); const i = f ? h.indexOf(f) : 0; return out_({ ok: true, len: h.length, at: i, text: h.slice(Math.max(0, i - 200), Math.max(0, i - 200) + 2000) }); }
-      if (b.action === 'ret_run') return out_(retRun_(b.id));
+      if (b.action === 'ret_run') return out_(retRun_(b.id, b.okc));
       if (b.action === 'ret_sync') return out_(retSync_());
       if (b.action === 'inst_run') return out_(instRun_(b.id));
       if (b.action === 'crm_sync') return out_(syncRun_());
@@ -436,14 +436,17 @@ function retAddItem_(strfId, strfName, wmId, reason) {
 /* source warehouse of a return: ASSET@Customer (old saves have none) or CPN1 (AMORN 2026-12-14) */
 function retFrom_(b) { const n = b.from || RET_FROM_[1]; if (!RET_FROMS_[n]) throw new Error('ต้นทาง "' + n + '" ไม่อยู่ในที่ใช้ได้'); return [RET_FROMS_[n], n]; }
 /* run one saved return (or every waiting one): check each serial is at that customer, reuse/open the STRF in the job's WO, approve once, add items */
-function retRun_(id) {
+/* okc = serials the person confirmed in the app although their Circuit Id in CRM is not this return's VPN (AMORN 2026-12-17: allowed, but warn and confirm first) */
+function retRun_(id, okc) {
   const list = retAll_().filter(b => b.strfst !== 'Approved' && (!id || b.id === id));
   if (!list.length) return { ok: true, log: ['ไม่มีใบคืนที่รอ'] };
-  const log = [], me = crmMe_();
+  const log = [], me = crmMe_(), need = [];
   list.forEach((b0, bi) => {
     const nm = b0.vpn || b0.id, pg = (t, f) => prog_('ใบ ' + (bi + 1) + '/' + list.length + ' · ' + nm + ' · ' + t, (bi + f) / list.length);
     const b = JSON.parse(JSON.stringify(b0)), sns = b.sns || [];
     b.done = b.done || []; b.err = ''; const bad = [];
+    if (id && b.id === id && Array.isArray(okc) && okc.length) b.okCircuit = (b.okCircuit || []).concat(okc.map(String).filter(sn => sns.some(x => k_(x) === k_(sn)) && !(b.okCircuit || []).some(x => k_(x) === k_(sn))));
+    const mis = [];
     try {
       const toId = RET_TO_[b.to]; if (!toId) throw new Error('ปลายทาง "' + b.to + '" ไม่อยู่ใน 5 คลังที่ใช้');
       if (RET_RS_.indexOf(b.reason) < 0) throw new Error('Reason "' + b.reason + '" ไม่ถูกต้อง');
@@ -457,11 +460,18 @@ function retRun_(id) {
         try {
           const W = assetWhere_(sn);
           if (W.wh !== from[1]) throw new Error('ตอนนี้อยู่ที่ ' + W.wh + ' ไม่ใช่ ' + from[1]);
-          if (cust && k_(W.circuit) !== k_(b.vpn)) throw new Error('Circuit Id ใน CRM คือ ' + (W.circuit || '-') + ' ไม่ใช่ ' + b.vpn);
           if (!W.wmId) throw new Error('อ่านรหัสของใน CRM ไม่ได้');
+          /* at the customer but CRM ties it to another circuit: allowed only after the person confirms it in the app */
+          if (cust && k_(W.circuit) !== k_(b.vpn) && !(b.okCircuit || []).some(x => k_(x) === k_(sn))) { mis.push({ sn: sn, circuit: W.circuit || '-', strfId: W.strfId || '' }); return; }
           ok[sn] = W.wmId; if (W.strfId && src.indexOf(W.strfId) < 0) src.push(W.strfId);
         } catch (e) { bad.push(sn + ': ' + e.message); }
       });
+      if (mis.length) {
+        const wo0 = String(b.wo || '').trim().toUpperCase();
+        mis.forEach(x => { try { x.wo = wo0 || (x.strfId ? retWo_(x.strfId) : ''); } catch (e) { x.wo = ''; x.woErr = e.message; } delete x.strfId; });
+        need.push({ id: b.id, vpn: b.vpn, wo: wo0, items: mis });
+        throw new Error('รอยืนยัน: ' + mis.map(x => x.sn + ' ใน CRM ผูกกับ ' + x.circuit).join(', ') + ' ไม่ใช่ ' + b.vpn + ' (ยังไม่เปิดใบ)');
+      }
       const todo = Object.keys(ok);
       if (!todo.length && !b.done.length) throw new Error(cust ? 'ไม่มีชิ้นไหนอยู่ที่ลูกค้านี้ ไม่เปิดใบ' : 'ไม่มีชิ้นไหนอยู่ใน ' + from[1] + ' ไม่เปิดใบ');
       /* 2. WO: typed in the app, else from the STRF that took the items to the customer. From CPN1 with no WO typed: a new STRF without a WO (Stock Transfers > Create) */
@@ -496,7 +506,7 @@ function retRun_(id) {
     if (b.err) log.push('✗ ' + nm + ': ' + b.err);
     retSave_(b);
   });
-  return { ok: true, log: log };
+  return { ok: true, log: log, need: need };
 }
 /* re-read the CRM status of every opened return; the app drops a return once it shows Approved */
 function retSync_() {

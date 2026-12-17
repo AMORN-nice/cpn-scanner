@@ -370,7 +370,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('button[data-r]')
   if(r==='cancel'){const x=(S.ret||[]).find(y=>y.id===b.dataset.id);if(!x||x.strfid)return;if(b.dataset.ok!=='1'){b.dataset.ok='1';b.textContent='กดอีกครั้งเพื่อยืนยันยกเลิก';setTimeout(()=>{if(b.isConnected){b.dataset.ok='';b.textContent='ยกเลิกใบนี้'}},6000);return}act(x.id,'ret','');toast('ยกเลิกแล้ว');return}
   if(r==='run'||r==='sync'){if(retBusy)return;retBusy=true;const all=document.querySelectorAll('button[data-r="run"],button[data-r="sync"]');all.forEach(x=>x.disabled=true);const t=b.textContent;b.textContent='กำลังทำใน CRM… (อาจใช้ 1-2 นาที)';
     const lg=$('#retlog');if(lg)lg.innerHTML='';const stop=progStart(r==='run'?'เปิดใบคืนของใน CRM':'เช็คสถานะใบคืน');
-    api(r==='run'?{action:'ret_run',id:b.dataset.id}:{action:'ret_sync'}).then(j=>{if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`})
+    /* the sheet stops before opening the STRF when a serial is at the customer but CRM ties it to another circuit: warn, and run again only after the person confirms (AMORN 2026-12-17) */
+    const retNeed=async j=>{const n=r==='run'&&(j.need||[]).find(x=>x.id===b.dataset.id);if(!n)return j;
+      const msg='⚠ Serial ไม่ตรงกับวงจรของใบนี้ ('+n.vpn+')\n\n'+n.items.map(x=>x.sn+' ใน CRM ผูกกับ '+x.circuit+(x.wo?'\n   WO ที่จะใช้: '+x.wo+(n.wo?' (ที่พิมพ์ไว้)':' (จากใบที่ส่งชิ้นนี้ไปลูกค้า)'):x.woErr?'\n   หา WO ไม่ได้: '+x.woErr:'')).join('\n')+'\n\nของยังอยู่ที่ ASSET@Customer ยังจะเปิดใบคืนนี้ไหม?';
+      if(!confirm(msg))return{log:(j.log||[]).concat(['ไม่ได้ยืนยัน ยังไม่เปิดใบ'])};
+      return api({action:'ret_run',id:b.dataset.id,okc:n.items.map(x=>x.sn)})};
+    api(r==='run'?{action:'ret_run',id:b.dataset.id}:{action:'ret_sync'}).then(retNeed).then(j=>{if(lg)lg.innerHTML=`<div class="card">${(j.log||[]).map(x=>`<div${/^✗/.test(x)?' style="color:var(--bad);font-weight:bold"':''}>${esc(x)}</div>`).join('')}</div>`})
       .catch(err=>{if(lg)lg.innerHTML=`<div class="card" style="color:var(--bad);font-weight:bold">ไม่สำเร็จ: ${esc(String(err))}</div>`})
       .finally(()=>{stop();$('#crmlog').innerHTML='';retBusy=false;all.forEach(x=>{x.disabled=false});b.textContent=t;load()});return}
   if(r==='save'){const vpn=rd.vpn.toUpperCase().replace(/\s+/g,''),wo=rd.wo.toUpperCase().replace(/\s+/g,'');
