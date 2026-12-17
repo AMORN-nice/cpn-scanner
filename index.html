@@ -508,7 +508,7 @@ const NODE_RE=/[A-Z]{3}-[A-Z0-9]{2,4}/;
 function findGuess(f){const t=f.strf||{},wo=/^WO\d{4}-\d+$/i.test(t.wo||'')?t.wo.toUpperCase():'';const vpn=((t.desc||'').match(/VPN[A-Z0-9]+/i)||[''])[0].toUpperCase();
   const cv=(f.now&&f.now.circuit)||'';return{wo,dest:NODE_RE.test(t.site||'')?t.site:vpn,vpn:/^VPN/i.test(cv)?cv:vpn}}
 /* items in the same STRF (AMORN 2026-12-12): list them, tick which to cut together. List from the search (crm_find sns) or from the CRM check log (strfi) */
-function fSame(f){const t=f.strf;if(!t)return[];const l=[...(t.sns||((S.strfs||{})[t.name]||{}).sns||[])];if(!f.isStrf&&!l.some(x=>k(x)===k(f.sn)))l.unshift(f.sn);
+function fSame(f){const t=f.strf;/* a serial with no STRF in CRM is still the one item to cut (AMORN 2026-12-17: a lone item could not be picked) */if(!t){if(f.isStrf)return[];const it=find(f.sn),c=it?!!st(it).cut:false;return[{sn:it?it.sn:f.sn,it,cut:c,ok:!c}]}const l=[...(t.sns||((S.strfs||{})[t.name]||{}).sns||[])];if(!f.isStrf&&!l.some(x=>k(x)===k(f.sn)))l.unshift(f.sn);
   return l.map(x=>{const it=find(x),sn=it?it.sn:x,c=it?st(it).cut:false;return{sn,it,cut:!!c,ok:k(x)===k(f.sn)?!c:!!it&&!c}})}
 function fSel(f){if(!f.sel)f.sel=f.isStrf?[]:[f.sn];const ok=fSame(f).filter(x=>x.ok).map(x=>k(x.sn));return[...new Set(f.sel.filter(x=>ok.includes(k(x))))]}
 function fSameHtml(f){const l=fSame(f);if(l.length<(f.isStrf?1:2))return f.strf&&!f.strf.sns&&!((S.strfs||{})[f.strf.name])?'<div class="note">ยังไม่มีรายการของในใบนี้ (ต้องอัปเดตโค้ดชีต หรือเช็คผล CRM ก่อน)</div>':'';const sel=fSel(f).map(k),can=f.isStrf||/^CPN1/.test((f.now&&f.now.wh)||'');
@@ -516,7 +516,8 @@ function fSameHtml(f){const l=fSame(f);if(l.length<(f.isStrf?1:2))return f.strf&
   <div>${l.map(x=>`<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)">${can?`<input type="checkbox" style="width:22px;height:22px;margin-top:2px;flex:none" data-fs="${esc(f.sn)}" data-x="${esc(x.sn)}"${sel.includes(k(x.sn))?' checked':''}${x.ok?'':' disabled'}>`:''}<span class="grow"><code>${esc(x.sn)}</code>${k(x.sn)===k(f.sn)?' <b>(ตัวที่ค้น)</b>':''}${x.it&&x.it.name?`<span class="note" style="display:block">${esc(x.it.name)}</span>`:''}</span><span style="flex:none">${x.cut?'<span class="pill p-cut">ตัดแล้ว</span>':x.it?`<span class="pill p-${esc(cur(x.it))}">${{found:'พบ',missing:'ไม่พบ',none:'ยังไม่ตรวจ'}[cur(x.it)]||esc(cur(x.it))}</span>`:'<span class="note">ไม่อยู่ในรอบตรวจนับ</span>'}</span></label>`).join('')}</div></details>`}
 /* node shorthand (AMORN 2026-12-12): "tse" = CPN-TSE, "cpn" / "cpn-cpn" = CPN-CPN ชุมพร always */
 function nd(v){v=String(v||'').trim();if(/^(cpn|cpn-cpn)$/i.test(v))return'CPN-CPN ชุมพร';if(/^[a-z]{2,4}$/i.test(v)&&!/^vpn$/i.test(v))return'CPN-'+v.toUpperCase();if(/^[a-z]{3}-[a-z0-9]{2,4}$/i.test(v))return v.toUpperCase();return v}
-function cutKind(d){d=nd(d);return NODE_RE.test(d)?'node':/VPN|ASSET@CUSTOMER/i.test(d)?'customer':''}
+/* some customers have no VPN in their name (AMORN 2026-12-17): any other text = customer (needs a WO; the sheet checks the WO's SO / customer) */
+function cutKind(d){d=nd(d);return NODE_RE.test(d)?'node':d?'customer':''}
 function findAct(f){const wh=(f.now&&f.now.wh)||'';
   if(f.isStrf&&!f.cut)return fSel(f).length?`<div class="row"><button class="cutb" data-fa="cut" data-sn="${esc(f.sn)}">${SV(IC.cut)}ตัดเข้างาน / Node (${fSel(f).length} ชิ้น)</button></div>`:'<div class="note">ติ๊กเลือกของในรายการก่อน แล้วจะมีปุ่มตัดของขึ้นมา (ระบบตัดเฉพาะตัวที่ยังอยู่ CPN1)</div>';
   if(f.isStrf||/^CPN1/.test(wh)){
@@ -524,7 +525,7 @@ function findAct(f){const wh=(f.now&&f.now.wh)||'';
     const c=f.cut,kd=cutKind(c.dest);
     const n=fSel(f).length;return`<div class="card" style="border-color:var(--cut)"><b>ตัดของ ${n>1||f.isStrf?n+' ชิ้น (ตามที่เลือกในรายการด้านบน)':esc(f.sn)}</b>
       <div class="row"><label class="grow">WO <input data-fc="wo" value="${esc(c.wo)}" placeholder="เช่น WO2601-224863" style="width:100%"></label></div>
-      <div class="row"><label class="grow">ปลายทาง (Node เช่น CPN-NPO หรือ VPN ลูกค้า) <input data-fc="dest" value="${esc(c.dest)}" style="width:100%"></label></div>
+      <div class="row"><label class="grow">ปลายทาง (Node เช่น CPN-NPO หรือ VPN / ชื่อลูกค้า) <input data-fc="dest" value="${esc(c.dest)}" style="width:100%"></label></div>
       <div class="note" id="fsum-${esc(f.sn)}">${cutSum(c)}</div>
       <div class="row"><button class="cutb" data-fa="cutgo" data-sn="${esc(f.sn)}">ยืนยันตัดของใน CRM</button><button data-fa="cutx" data-sn="${esc(f.sn)}">ยกเลิก</button></div></div>`}
   if(/^ASSET@Customer/.test(wh))return`<div class="row"><button data-fa="ret" data-sn="${esc(f.sn)}">${SV(IC.box)}คืนของ</button></div>`;
@@ -532,7 +533,7 @@ function findAct(f){const wh=(f.now&&f.now.wh)||'';
 function cutSum(c){c={...c,dest:nd(c.dest)};const kd=cutKind(c.dest),wo=/^WO\d{4}-\d+$/i.test(c.wo);
   if(kd==='node')return`จะทำ: CPN1-คลังชุมพร → <b>ASSET@ITEL_Site</b> · Site <b>${esc(c.dest)}</b>${wo?' · ใน '+esc(c.wo):' · ไม่มี WO (เปิดใบจากเมนู Stock Transfer)'}`;
   if(kd==='customer')return wo?`จะทำ: CPN1-คลังชุมพร → <b>ASSET@Customer</b> (${esc(c.dest)}) · ใน ${esc(c.wo)}`:'<span style="color:var(--bad)">ตัดเข้าลูกค้าต้องมีเลข WO</span>';
-  return'<span style="color:var(--bad)">ใส่ปลายทางเป็น Node (เช่น CPN-NPO) หรือ VPN ลูกค้า</span>'}
+  return'<span style="color:var(--bad)">ใส่ปลายทางเป็น Node (เช่น CPN-NPO) หรือ VPN / ชื่อลูกค้า</span>'}
 /* ---------- อนุมัติใบงาน: ชาญวิทย์ / สุรเทพ Approve or Refuse STRF / REQ / RET (AMORN 2026-12-13) ----------
    Log in = pick the name + that person's PIN (kept only in memory, asked again each time). The list comes from the sheet;
    only ชาญวิทย์'s "ดึงใบใหม่" goes to CRM. Each press re-checks that one doc in CRM first and skips it if it was already done there. */
