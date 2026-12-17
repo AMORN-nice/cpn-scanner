@@ -62,7 +62,7 @@ function doPost(e) {
   if (b.pin !== PIN) return out_({ error: 'pin' });
   WHO_ = String(b.by || '').trim().slice(0, 40);
   /* CRM work runs without holding the sheet lock (it can take minutes); it locks only while writing the log */
-  if (/^crm_|^ret_/.test(b.action || '')) {
+  if (/^crm_|^ret_|^inst_/.test(b.action || '')) {
     try {
       if (b.action === 'crm_test') return out_(crmTest_());
       if (b.action === 'crm_wh_find') return out_(whFind_(String(b.term || '').trim()));
