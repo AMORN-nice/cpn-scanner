@@ -106,6 +106,11 @@ function state_() {
   const items = rows_(SH_ITEMS, ITEM_COLS).filter(r => r.round === round).map(r => { delete r._row; return r; });
   const st = {}, extras = {}, rx = {}, ret = {}, inst = {}, cab = {}, strfs = {}, apq = {}, xfer = {};
   let rxAt = '', rxTop = '';
+  /* อนุมัติแล้วเดือนนี้ (AMORN 2026-12-18): docs Approved through the app this month (Bangkok time), one entry per doc with its steps */
+  const apd = {}, ym = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM');
+  const inMonth = t => { try { return Utilities.formatDate(new Date(t), 'Asia/Bangkok', 'yyyy-MM') === ym; } catch (e) { return false; } };
+  const apdAdd = (d, s) => { const o = apd[d.k] || (apd[d.k] = { k: d.k, m: d.m, id: d.id, t: d.t, name: d.name, wo: d.wo || '', steps: [] }); o.steps.push(s); o.status = s.to; o.done = s.done; };
+  let apdSeen = false;
   rows_(SH_LOG, LOG_COLS).forEach(l => {
     const k = key_(l.sn);
     /* incoming STRFs to CPN1 (รับของเข้า), written by rx.js: note = JSON of the STRF, empty note = no longer waiting */
@@ -120,7 +125,17 @@ function state_() {
     if (l.action === 'cab') { if (l.note) { try { cab[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete cab[l.sn]; return; }
     /* item list of an incoming STRF, written by the CRM check (strfi): sn = STRF name, note = JSON */
     /* อนุมัติใบงาน: sn = doc key (S<id> STRF, M<id> REQ/RET), note = JSON of the doc, empty note = no longer waiting */
-    if (l.action === 'apq') { if (l.note) { try { apq[l.sn] = JSON.parse(l.note); } catch (e) {} } else delete apq[l.sn]; return; }
+    if (l.action === 'apq') {
+      let n = null; if (l.note) { try { n = JSON.parse(l.note); } catch (e) {} }
+      /* before 'apd' rows existed: an Approve pressed in the app shows as the doc leaving its approver's queue
+         (a pull never does this: it only writes docs waiting for the person who pulled) */
+      const p = apq[l.sn];
+      if (!apdSeen && p && p.w && /^ระบบอนุมัติ/.test(l.by || '') && inMonth(l.time) && (!l.note || (n && n.w && n.w !== p.w && !/^Rejected/i.test(n.status || ''))))
+        apdAdd(p, { who: p.w, at: l.time, to: n ? n.status : '', done: !l.note, old: 1 });
+      if (l.note) { if (n) apq[l.sn] = n; } else delete apq[l.sn]; return;
+    }
+    /* an Approve pressed in อนุมัติใบงาน (written by apvDo_ from 2026-12-18) */
+    if (l.action === 'apd') { apdSeen = true; if (inMonth(l.time)) { try { const x = JSON.parse(l.note); apdAdd(x, { who: x.who, at: l.time, to: x.to, done: !!x.done }); } catch (e) {} } return; }
     if (l.action === 'strfi') { try { strfs[l.sn] = JSON.parse(l.note); } catch (e) {} return; }
     if (l.action === 'rxat') { rxAt = l.time; if (l.note) rxTop = l.note; return; }
     if (l.action === 'extra') { if (l.round === round) extras[k] = { sn: l.sn, time: l.time, by: l.by }; return; }
@@ -138,7 +153,7 @@ function state_() {
     s.time = l.time; s.round = l.round; s.by = l.by;
     st[k] = s;
   });
-  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), xfer: Object.values(xfer), mats: rows_(SH_MATS, MAT_COLS).filter(r => r.round === round).map(r => { delete r._row; delete r.round; return r; }), cab: Object.values(cab), apq: Object.values(apq), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
+  return { round, items, status: st, extras: Object.values(extras), rx: Object.values(rx), ret: Object.values(ret), inst: Object.values(inst), xfer: Object.values(xfer), mats: rows_(SH_MATS, MAT_COLS).filter(r => r.round === round).map(r => { delete r._row; delete r.round; return r; }), cab: Object.values(cab), apq: Object.values(apq), apd: Object.values(apd), strfs: strfs, rxAt, rxTop, now: new Date().toISOString() };
 }
 
 function log_(entries) {
@@ -1437,8 +1452,9 @@ function apvDo_(w, k, act, skipEmpty) {
   if (skipEmpty && act === 'approve' && !(P.items || []).length) { logLocked_([apvEntry_(P)]); return { ok: true, skip: true, msg: P.name + ' ไม่มีของในใบ ข้ามไป (ยังอยู่ในรายการ)' }; }
   if (act === 'refuse' && !P.canR) throw new Error(P.name + ' ไม่มีปุ่ม Refuse');
   crm_(CRM_A + '/' + mod + '/default/' + act + '?id=' + id);
-  const Q = apvRead_(m, id);
-  logLocked_([apvEntry_(Q)]);
-  if (Q.status === P.status && Q.owner === P.owner) throw new Error(P.name + ' กด ' + act + ' แล้วสถานะไม่เปลี่ยน (' + (Q.status || '?') + ') ลองทำใน CRM');
+  const Q = apvRead_(m, id), moved = !(Q.status === P.status && Q.owner === P.owner);
+  /* the 'apd' row goes before the 'apq' row, so state_ does not also count it from the queue change */
+  logLocked_((act === 'approve' && moved ? [{ sn: k, action: 'apd', note: JSON.stringify({ k: k, m: m, id: id, t: P.t, name: P.name, wo: P.wo || '', who: w, to: Q.status || '', done: !apvWait_(Q.status) }), by: sysBy_(APV_WHO_[w]), time: new Date().toISOString() }] : []).concat([apvEntry_(Q)]));
+  if (!moved) throw new Error(P.name + ' กด ' + act + ' แล้วสถานะไม่เปลี่ยน (' + (Q.status || '?') + ') ลองทำใน CRM');
   return { ok: true, done: true, msg: P.name + ' ' + (act === 'refuse' ? 'Refuse' : 'Approve') + ' แล้ว → ' + (Q.status || '?') + (Q.w ? ' (คิว' + APV_WHO_[Q.w] + ')' : '') };
 }
